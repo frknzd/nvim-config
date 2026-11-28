@@ -76,7 +76,7 @@ return {
     -- satellite only links SatelliteGitSigns* -> GitSigns* (and
     -- SatelliteDiagnostic* -> Diagnostic*) with `default = true`, which is too
     -- dim at `winblend = 50`; the explicit colors live in
-    -- lua/plugins/colorschemes.lua so they get re-applied on every :colorscheme.
+    -- colors/dusk.lua (the colorscheme itself).
     -- satellite ships only :SatelliteEnable / :SatelliteDisable / :SatelliteRefresh
     -- (no toggle command), so track the state ourselves.
     keys = {

@@ -32,7 +32,7 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | --- | --- | --- |
 | No format-on-save | `options.lua` | `vim.g.autoformat = false`. Format manually with `<leader>cf`. |
 | `backupcopy=yes` | `options.lua` | Writes in place so `tail -f`/file watchers see changes. |
-| Monokai Pro (classic) theme | `colorschemes.lua` | Big override block so floats, pickers, completion, git signs, lazygit, etc. share one consistent dark palette. Change colors in the `palette` table at the top. |
+| Dusk theme | `colors/dusk.lua`, `lua/lualine/themes/dusk.lua`, `colorschemes.lua` | Hand-written Dusk colorscheme (cool slate bg, warm text, equal-brightness accents; blue = focus) covering UI, Treesitter, LSP, diagnostics, git and every plugin in use. `colorschemes.lua` activates it, disables the old colorscheme plugins and themes bufferline/lualine/todo-comments. Shared with kitty, tmux, delta/bat, pi, fzf and the prompt. |
 | tmux navigation | `tmux.lua` | `<C-h/j/k/l>` moves across nvim splits **and** tmux panes. |
 | Scrollbar with markers | `satellite.lua` | IntelliJ-style bar showing git changes, diagnostics, search hits, marks. Toggle `<leader>uS`. |
 | Diffview | `diffview.lua` | Git diff/history UI under `<leader>gv` (see below). |

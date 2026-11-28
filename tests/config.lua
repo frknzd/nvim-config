@@ -64,9 +64,9 @@ local ok, err = xpcall(function()
   vim.api.nvim_exec_autocmds("ColorScheme", { pattern = "habamax" })
   assert(
     vim.api.nvim_get_hl(0, { name = "FloatBorder" }).fg == 0x123456,
-    "Monokai overrides must not repaint other themes"
+    "Theme overrides must not repaint other themes"
   )
-  vim.cmd.colorscheme("monokai-pro-classic")
+  vim.cmd.colorscheme("dusk")
 
   local blink = plugin.values(config.plugins["blink.cmp"], "opts", false)
   assert(blink.snippets.preset == "default", "Keep native snippets")

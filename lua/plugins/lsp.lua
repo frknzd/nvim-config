@@ -184,22 +184,26 @@ local function clojure_root(bufnr, on_dir)
   local path = vim.api.nvim_buf_get_name(bufnr)
   path = path ~= "" and path or (vim.uv.cwd() or "")
 
-  -- Stay inside the repository, so a personal `~/.lsp/config.edn` is never
-  -- mistaken for a project root.
+  -- Bound the search by the repository, or the nearest project for non-Git
+  -- files. Never inherit a personal `~/.lsp/config.edn` from outside it.
   local repo = vim.fs.root(bufnr, ".git")
+  local project = vim.fs.root(bufnr, { "project.clj", "deps.edn", "build.boot", "shadow-cljs.edn", "bb.edn" })
+  local boundary = repo or project
 
-  -- Outermost checked-in clojure-lsp configuration wins.
+  -- Outermost clojure-lsp configuration inside the boundary wins.
   local root ---@type string?
-  for dir in vim.fs.parents(path) do
-    if vim.uv.fs_stat(dir .. "/.lsp/config.edn") then
-      root = dir
-    end
-    if dir == repo then
-      break
+  if boundary then
+    for dir in vim.fs.parents(path) do
+      if vim.uv.fs_stat(dir .. "/.lsp/config.edn") then
+        root = dir
+      end
+      if dir == boundary then
+        break
+      end
     end
   end
 
-  on_dir(root or vim.fs.root(bufnr, { "project.clj", "deps.edn", "build.boot", "shadow-cljs.edn", "bb.edn" }) or repo)
+  on_dir(root or project or repo)
 end
 
 return {
@@ -207,7 +211,6 @@ return {
     "neovim/nvim-lspconfig",
     opts = {
       servers = {
-        jsonls = {},
         clojure_lsp = {
           root_dir = clojure_root,
           on_attach = function(client)
@@ -322,62 +325,6 @@ return {
               { "kind_icon" },
               { "label", "label_description", gap = 1 },
               { "kind" },
-            },
-            components = {
-              label = {
-                text = function(ctx)
-                  return ctx.label .. ctx.label_detail
-                end,
-                highlight = function(ctx)
-                  local highlights = {
-                    {
-                      0,
-                      #ctx.label,
-                      group = ctx.deprecated and "BlinkCmpLabelDeprecated" or "BlinkCmpLabel",
-                    },
-                  }
-
-                  if ctx.label_detail then
-                    table.insert(highlights, {
-                      #ctx.label,
-                      #ctx.label + #ctx.label_detail,
-                      group = "BlinkCmpLabelDetail",
-                    })
-                  end
-
-                  if vim.list_contains(ctx.self.treesitter, ctx.source_id) and not ctx.deprecated then
-                    vim.list_extend(
-                      highlights,
-                      require("blink.cmp.completion.windows.render.treesitter").highlight(ctx)
-                    )
-                  end
-
-                  for _, index in ipairs(ctx.label_matched_indices) do
-                    table.insert(highlights, {
-                      index,
-                      index + 1,
-                      group = "BlinkCmpLabelMatch",
-                    })
-                  end
-
-                  return highlights
-                end,
-              },
-              label_description = {
-                text = function(ctx)
-                  return ctx.label_description
-                end,
-                highlight = "BlinkCmpLabelDescription",
-              },
-              kind = {
-                ellipsis = false,
-                text = function(ctx)
-                  return ctx.kind
-                end,
-                highlight = function(ctx)
-                  return ctx.kind_hl
-                end,
-              },
             },
           },
         },

@@ -145,6 +145,7 @@ local function apply_overrides()
   hl("BlinkCmpLabelMatch", { fg = p.orange, bold = true })
   hl("BlinkCmpLabelDetail", { fg = p.fg_dim })
   hl("BlinkCmpLabelDescription", { fg = p.fg_dim })
+  hl("BlinkCmpSignatureHelpInactive", { fg = p.fg_dim })
   hl("BlinkCmpLabelDeprecated", { fg = p.grey, strikethrough = true })
   hl("BlinkCmpSource", { fg = p.fg_dim })
   hl("BlinkCmpDocSeparator", { fg = p.guide, bg = p.panel })
@@ -258,7 +259,14 @@ return {
       require("monokai-pro").setup(opts)
 
       local group = vim.api.nvim_create_augroup("monokai_pro_overrides", { clear = true })
-      vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = apply_overrides })
+      vim.api.nvim_create_autocmd("ColorScheme", {
+        group = group,
+        callback = function()
+          if vim.g.colors_name and vim.g.colors_name:match("monokai") then
+            apply_overrides()
+          end
+        end,
+      })
 
       -- monokai-pro hooks `package.searchers` and paints a plugin's highlights
       -- the first time its module is required - long after `ColorScheme` fired.

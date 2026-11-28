@@ -59,7 +59,12 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 - **blink.cmp** handles completion *and* signature help (Noice's signature popup is disabled
   because it disappears as soon as you type).
 - `<C-Space>`: one toggle — shows signature help inside function arguments, completion elsewhere.
-  `<C-e>` and `<C-k>` are unmapped in blink.
+  `<C-k>` is unmapped in blink.
+- Completion is explicit: browse with `<C-n>/<C-p>` or arrows, accept with `<C-y>`,
+  cancel with `<C-e>`. Enter and Tab retain their normal behavior.
+- No preselection, insertion while browsing, automatic call parentheses, or snippet templates.
+  Language servers are asked for plain-text completions without argument placeholders
+  (`snippets.lua`); Lua and Rust also have call snippets disabled explicitly.
 - Compact, bordered menu with docs auto-shown after 250 ms; no ghost text.
 - Signature help dims inactive parameters so the current one stands out.
 - Links in LSP hover docs (`file://…#L12`) open in a normal editor window at that line.

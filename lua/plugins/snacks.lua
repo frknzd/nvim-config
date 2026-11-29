@@ -76,9 +76,7 @@ return {
     opts = {
       -- snacks writes ~/.cache/nvim/lazygit-theme.yml by resolving these
       -- highlight groups; the LazyGit* ones are defined in
-      -- lua/plugins/colorschemes.lua. The defaults reuse editor groups, which
-      -- with monokai gives a white cherry-pick background and a washed-out
-      -- inactive border.
+      -- colors/groove.lua. Explicit roles keep git UI independent of syntax.
       lazygit = {
         win = { width = 0, height = 0.99 },
         -- stylua: ignore

@@ -66,7 +66,7 @@ local ok, err = xpcall(function()
     vim.api.nvim_get_hl(0, { name = "FloatBorder" }).fg == 0x123456,
     "Theme overrides must not repaint other themes"
   )
-  vim.cmd.colorscheme("dusk")
+  vim.cmd.colorscheme("groove")
 
   local blink = plugin.values(config.plugins["blink.cmp"], "opts", false)
   assert(blink.snippets.preset == "default", "Keep native snippets")

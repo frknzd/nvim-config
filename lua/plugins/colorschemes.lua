@@ -1,35 +1,23 @@
--- Dusk: the colorscheme itself lives in colors/dusk.lua and the lualine theme in
--- lua/lualine/themes/dusk.lua (picked up by LazyVim's `theme = "auto"`).
--- This file only activates it, retires the old colorscheme plugins and passes
--- Dusk colours to plugins that take colours through `opts` instead of
--- highlight groups.
-local c = {
-  bg0 = "#0b0e14",
-  bg = "#11151c",
-  bg2 = "#1e232d",
-  bg3 = "#292f3a",
-  fg_faint = "#4d535e",
-  fg_dim = "#767c87",
-  fg_muted = "#9399a2",
-  fg = "#ddd9d0",
-  red = "#f47b74",
-  yellow = "#ecce7e",
-  green = "#95ca89",
-  cyan = "#77cfcf",
-  blue = "#8bbcfb",
-}
+local c = require("groove.palette")
 
 return {
   -- Old colorschemes (vscode.nvim was the Ember base; the other two ship with LazyVim).
   { "Mofiqul/vscode.nvim", enabled = false },
   { "folke/tokyonight.nvim", enabled = false },
   { "catppuccin/nvim", name = "catppuccin", enabled = false },
+  { "loctvl842/monokai-pro.nvim", enabled = false },
+  { "ellisonleao/gruvbox.nvim", enabled = false },
 
   {
     "LazyVim/LazyVim",
     opts = {
-      colorscheme = "dusk",
+      colorscheme = "groove",
     },
+  },
+
+  {
+    "neovim/nvim-lspconfig",
+    opts = { diagnostics = { underline = true, signs = true, virtual_text = { prefix = "●" } } },
   },
 
   -- Statusline: mode badges come from the lualine theme; here we colour the
@@ -38,7 +26,16 @@ return {
   {
     "nvim-lualine/lualine.nvim",
     opts = function(_, opts)
+      opts.options = opts.options or {}
+      opts.options.theme = "groove"
       local sections = opts.sections or {}
+      for i, component in ipairs(sections.lualine_b or {}) do
+        if component == "branch" then
+          sections.lualine_b[i] = { "branch", color = { fg = c.branch } }
+        elseif type(component) == "table" and component[1] == "branch" then
+          component.color = { fg = c.branch }
+        end
+      end
       local lualine_c = sections.lualine_c or {}
       for i, component in ipairs(lualine_c) do
         if type(component) == "table" and type(component[1]) == "function" then
@@ -49,9 +46,9 @@ return {
             -- LazyVim.lualine.pretty_path()
             lualine_c[i] = {
               LazyVim.lualine.pretty_path({
-                directory_hl = "DuskStatusDir",
-                filename_hl = "DuskStatusFile",
-                modified_hl = "DuskStatusModified",
+                directory_hl = "GrooveStatusDir",
+                filename_hl = "GrooveStatusFile",
+                modified_hl = "GrooveStatusModified",
               }),
             }
           end
@@ -60,20 +57,20 @@ return {
       for _, component in ipairs(sections.lualine_x or {}) do
         if type(component) == "table" and component[1] == "diff" then
           component.diff_color = {
-            added = { fg = c.green },
-            modified = { fg = c.yellow },
-            removed = { fg = c.red },
+            added = { fg = c.added },
+            modified = { fg = c.changed },
+            removed = { fg = c.removed },
           }
         end
       end
     end,
   },
 
-  -- Tabs: active = blue on bg2, inactive = fg_faint on bg0.
+  -- Tabs: active = focus on bg2, inactive = fg_faint on bg0.
   {
     "akinsho/bufferline.nvim",
     opts = function(_, opts)
-      local active = { fg = c.blue, bg = c.bg2, bold = false, italic = false }
+      local active = { fg = c.focus, bg = c.bg2, bold = false, italic = false }
       local inactive = { fg = c.fg_faint, bg = c.bg0 }
       local visible = { fg = c.fg_dim, bg = c.bg0 }
       local h = {
@@ -94,22 +91,22 @@ return {
         separator_selected = { fg = c.bg0, bg = c.bg2 },
         offset_separator = { fg = c.bg3, bg = c.bg0 },
         indicator_visible = { fg = c.bg0, bg = c.bg0 },
-        indicator_selected = { fg = c.blue, bg = c.bg2 },
-        modified = { fg = c.yellow, bg = c.bg0 },
-        modified_visible = { fg = c.yellow, bg = c.bg0 },
-        modified_selected = { fg = c.yellow, bg = c.bg2 },
+        indicator_selected = { fg = c.focus, bg = c.bg2 },
+        modified = { fg = c.type, bg = c.bg0 },
+        modified_visible = { fg = c.type, bg = c.bg0 },
+        modified_selected = { fg = c.type, bg = c.bg2 },
         duplicate = { fg = c.fg_faint, bg = c.bg0, italic = true },
         duplicate_visible = { fg = c.fg_dim, bg = c.bg0, italic = true },
         duplicate_selected = { fg = c.fg_muted, bg = c.bg2, italic = true },
         numbers = inactive,
         numbers_visible = visible,
         numbers_selected = active,
-        pick = { fg = c.bg, bg = c.blue, bold = true },
-        pick_visible = { fg = c.bg, bg = c.blue, bold = true },
-        pick_selected = { fg = c.bg, bg = c.blue, bold = true },
+        pick = { fg = c.bg, bg = c.focus, bold = true },
+        pick_visible = { fg = c.bg, bg = c.focus, bold = true },
+        pick_selected = { fg = c.bg, bg = c.focus, bold = true },
         trunc_marker = { fg = c.fg_faint, bg = c.bg0 },
       }
-      for kind, colour in pairs({ error = c.red, warning = c.yellow, info = c.blue, hint = c.cyan }) do
+      for kind, colour in pairs({ error = c.error, warning = c.warning, info = c.info, hint = c.hint }) do
         for _, suffix in ipairs({ "", "_diagnostic" }) do
           h[kind .. suffix] = { fg = colour, bg = c.bg0, sp = colour }
           h[kind .. suffix .. "_visible"] = { fg = colour, bg = c.bg0 }
@@ -123,15 +120,16 @@ return {
     end,
   },
 
-  -- todo-comments derives keyword fills from these groups: TODO blue
-  -- (DiagnosticInfo), NOTE cyan, WARN yellow, FIX red; PERF/TEST stay gray.
+  -- TODO orange, NOTE aqua, WARN yellow, FIX red; PERF/TEST stay gray.
   {
     "folke/todo-comments.nvim",
     optional = true,
     opts = {
       colors = {
-        default = { "DuskTodoDefault", "#9399a2" },
-        test = { "DuskTodoDefault", "#9399a2" },
+        default = { "GrooveTodoDefault", c.fg_muted },
+        info = { c.focus },
+        hint = { "DiagnosticHint", c.hint },
+        test = { "GrooveTodoDefault", c.fg_muted },
       },
     },
   },

@@ -48,13 +48,15 @@ local p = {
   ["directory"] = "#73adcc",
   ["executable"] = "#adb20f",
   ["symlink"] = "#89dcb3",
-  ["added_bg"] = "#31321a",
-  ["added_emph"] = "#444614",
-  ["removed_bg"] = "#442723",
-  ["removed_emph"] = "#663028",
-  ["changed_bg"] = "#382f1b",
+  ["added_bg"] = "#1f3526",
+  ["added_emph"] = "#2c5338",
+  ["removed_bg"] = "#3d2226",
+  ["removed_emph"] = "#642c33",
+  ["changed_bg"] = "#24313b",
   ["info_bg"] = "#1d333f",
   ["cursor"] = "#ebdbb2",
+  ["diff_add"] = "#7ec699",
+  ["diff_remove"] = "#f2777a",
 }
 p.ansi = {"#282828", "#fe6652", "#adb20f", "#f7c445", "#73adcc", "#d492c1", "#89dcb3", "#a89984", "#928374", "#ff806c", "#bfc547", "#ffd96b", "#8abfdc", "#e5a7d3", "#a2eec8", "#ebdbb2"}
 return p

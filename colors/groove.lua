@@ -783,8 +783,17 @@ local roles = {
   NeoTreeDirectoryName="directory", NeoTreeDirectoryIcon="directory", NvimTreeFolderName="directory", OilDir="directory",
   NeoTreeFileName="fg", NvimTreeNormal="fg", OilFile="fg", OilHidden="fg_dim",
   NeoTreeSymbolicLinkTarget="symlink", OilLink="symlink", OilFileExecutable="executable",
+  Added="diff_add", Removed="diff_remove",
+  ["@diff.plus"]="diff_add", ["@diff.minus"]="diff_remove",
+  GitSignsAdd="diff_add", GitSignsDelete="diff_remove",
+  DiffviewFilePanelInsertions="diff_add", DiffviewFilePanelDeletions="diff_remove",
+  SatelliteGitSignsAdd="diff_add", SatelliteGitSignsDelete="diff_remove",
 }
 for group, role in pairs(roles) do hl[group] = {fg=c[role]} end
+hl.DiffDelete = {fg=c.diff_remove, bg=c.removed_bg}
+hl.GitSignsDeleteVirtLn = {fg=c.diff_remove, bg=c.removed_bg}
+hl.SnacksDiffAddLineNr = {fg=c.diff_add, bg=c.added_bg}
+hl.SnacksDiffDeleteLineNr = {fg=c.diff_remove, bg=c.removed_bg}
 hl.Cursor = {fg=c.bg,bg=c.cursor}
 for _, group in ipairs({"@module", "@module.builtin"}) do hl[group]={fg=c.module,italic=true} end
 for _, group in ipairs({"@function.builtin", "@variable.builtin"}) do hl[group]={fg=c.special,italic=true} end

@@ -113,18 +113,11 @@ return {
             end
           end
         end,
-        -- Case-insensitive fuzzy matching for files, symbols, buffers, etc.
-        -- (default smartcase turns case-sensitive on any uppercase char).
-        matcher = { smartcase = false, ignorecase = true },
         layouts = {
           default = { layout = picker_size },
           vertical = { layout = picker_size },
         },
         sources = {
-          -- rg uses --smart-case by default; a later --ignore-case overrides it.
-          grep = { args = { "--ignore-case" } },
-          grep_buffers = { args = { "--ignore-case" } },
-          grep_word = { args = { "--word-regexp", "--ignore-case" } },
           -- Load all non-blank lines once, then fuzzy-filter them in-process.
           fuzzy_grep = {
             title = "Fuzzy Grep",

@@ -73,6 +73,11 @@ end
 return {
   {
     "folke/snacks.nvim",
+    keys = {
+      -- Fuzzy-match every non-blank line in the project (like fzf over `rg`).
+      { "<leader>sz", function() Snacks.picker.pick("fuzzy_grep", { cwd = LazyVim.root() }) end, desc = "Fuzzy Grep (Root Dir)" },
+      { "<leader>sZ", function() Snacks.picker.pick("fuzzy_grep") end, desc = "Fuzzy Grep (cwd)" },
+    },
     opts = {
       -- snacks writes ~/.cache/nvim/lazygit-theme.yml by resolving these
       -- highlight groups; the LazyGit* ones are defined in
@@ -108,11 +113,29 @@ return {
             end
           end
         end,
+        -- Case-insensitive fuzzy matching for files, symbols, buffers, etc.
+        -- (default smartcase turns case-sensitive on any uppercase char).
+        matcher = { smartcase = false, ignorecase = true },
         layouts = {
           default = { layout = picker_size },
           vertical = { layout = picker_size },
         },
         sources = {
+          -- rg uses --smart-case by default; a later --ignore-case overrides it.
+          grep = { args = { "--ignore-case" } },
+          grep_buffers = { args = { "--ignore-case" } },
+          grep_word = { args = { "--word-regexp", "--ignore-case" } },
+          -- Load all non-blank lines once, then fuzzy-filter them in-process.
+          fuzzy_grep = {
+            title = "Fuzzy Grep",
+            finder = "grep",
+            format = "file",
+            regex = true,
+            search = "\\S",
+            need_search = false,
+            live = false,
+            supports_live = false,
+          },
           explorer = {
             actions = {
               --- Expand package-style directory chains in one step.

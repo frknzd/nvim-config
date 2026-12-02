@@ -37,6 +37,8 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | Scrollbar with markers | `satellite.lua` | IntelliJ-style bar showing git changes, diagnostics, search hits, marks. Toggle `<leader>uS`. |
 | Diffview | `diffview.lua` | Git diff/history UI under `<leader>gv` (see below). |
 | Explorer: collapse single dirs | `snacks.lua` | In the file explorer, `l` on a folder expands chains like `src/main/java/com/foo` in one go. |
+| Case-insensitive search | `snacks.lua` | Grep (`<leader>/`, `<leader>sg`, `<leader>sw`, `<leader>sB`) passes `rg --ignore-case`; picker fuzzy matching (files, symbols, buffers…) ignores case too. |
+| Fuzzy grep | `snacks.lua` | `<leader>sz` (root) / `<leader>sZ` (cwd): loads every non-blank line and fuzzy-filters it fzf-style, e.g. `fitpklist` → `fit_picker_list`. |
 | which-key everywhere | `which-key.lua` | Hints also in insert/terminal/cmdline modes. Scroll the popup with `<PageUp>/<PageDown>`. |
 | Native snippets only | `snippets.lua` | No friendly-snippets or unused Haskell LuaSnip snippets; Blink uses Neovim's native snippet engine. |
 

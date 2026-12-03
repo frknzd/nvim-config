@@ -830,4 +830,10 @@ for _, group in ipairs({"LazyButtonActive", "MasonHighlightBlock", "MasonHighlig
  hl[group]={fg=c.focus,bg=c.bg2}
 end
 hl.MasonHeaderSecondary={fg=c.keyword,bg=c.bg2,bold=true}
+-- Line-length strip (lua/linestrip) and its scrollbar marks.
+hl.LineStripFaint={bg=c.strip_faint}
+hl.LineStripNeutral={bg=c.strip_neutral}
+hl.LineStripNear={bg=c.strip_near}
+hl.LineStripOver={bg=c.strip_over}
+hl.SatelliteLineLength={fg=c.strip_mark}
 for name, val in pairs(hl) do vim.api.nvim_set_hl(0, name, val) end

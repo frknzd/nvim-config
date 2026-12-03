@@ -34,7 +34,8 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | `backupcopy=yes` | `options.lua` | Writes in place so `tail -f`/file watchers see changes. |
 | Groove theme | `lua/groove/palette.lua`, `colors/groove.lua`, `lua/lualine/themes/groove.lua`, `colorschemes.lua` | Gruvbox base with semantic accents: red keywords, aqua functions, green strings, yellow types, purple constants, blue properties/modules, orange builtins/focus. Covers UI, Treesitter, LSP, diagnostics, git and installed plugins. |
 | tmux navigation | `tmux.lua` | `<C-h/j/k/l>` moves across nvim splits **and** tmux panes. |
-| Scrollbar with markers | `satellite.lua` | IntelliJ-style bar showing git changes, diagnostics, search hits, marks. Toggle `<leader>uS`. |
+| Scrollbar with markers | `satellite.lua` | IntelliJ-style bar showing git changes, diagnostics, search hits, marks, and lines over 100 chars (orange). Toggle `<leader>uS`. |
+| Line-length strip | `lua/linestrip/`, `linestrip.lua` | Column 101 shades from faint grey to amber as nearby lines approach 100 chars (smoothed over ±4 lines); the 101st char of longer lines is highlighted. Purely visual. Colours: `strip_*` in Groove's `build.py`. Toggle `<leader>u\|`. |
 | Diffview | `diffview.lua` | Git diff/history UI under `<leader>gv` (see below). |
 | Explorer: collapse single dirs | `snacks.lua` | In the file explorer, `l` on a folder expands chains like `src/main/java/com/foo` in one go. |
 | Fuzzy grep | `snacks.lua` | `<leader>sz` (root) / `<leader>sZ` (cwd): loads every non-blank line and fuzzy-filters it fzf-style, e.g. `fitpklist` → `fit_picker_list`. Like all pickers, it's smart-case: all-lowercase queries ignore case, any uppercase makes it case-sensitive. |

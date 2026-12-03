@@ -39,6 +39,8 @@ return {
         },
         marks = { enable = true, show_builtins = false },
         quickfix = { enable = true, signs = { "-", "=", "≡" } },
+        -- Lines past the linestrip limit (lua/linestrip/satellite.lua).
+        linelength = { enable = true },
       },
     },
     -- Deleted lines produce a single scrollbar row (a delete hunk has
@@ -70,6 +72,8 @@ return {
         return register(spec)
       end
 
+      -- Custom handlers must be registered before the first render, which setup() may trigger.
+      require("linestrip.satellite")
       require("satellite").setup(opts)
     end,
 

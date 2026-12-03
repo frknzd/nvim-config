@@ -8,6 +8,7 @@ return {
     init = function()
       vim.opt.colorcolumn = "100"
     end,
-    opts = {},
+    -- Show in every mode, not just insert/replace (the default).
+    opts = { modes = true },
   },
 }

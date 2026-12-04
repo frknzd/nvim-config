@@ -836,4 +836,19 @@ hl.LineStripNeutral={bg=c.strip_neutral}
 hl.LineStripNear={bg=c.strip_near}
 hl.LineStripOver={bg=c.strip_over}
 hl.SatelliteLineLength={fg=c.strip_mark}
+-- Clojure: keep c.special rare (reader macros, dynamic vars, regex/escapes)
+-- instead of colouring :keywords, core macros, and core functions all orange.
+hl["@string.special.symbol.clojure"]={fg=c.property}
+hl["@function.macro.clojure"]={fg=c.keyword}
+hl["@function.builtin.clojure"]={fg=c["function"]}
+-- clojure-lsp semantic tokens:
+--   keyword = :keyword name (without `:`); match @string.special.symbol.clojure
+--   macro   = def/defn/let/when/if/loop/...; set fg only so Treesitter italic
+--             control flow (when/if/cond/loop/for) combines through cleanly
+--   type    = namespace alias (`str` in `str/trim`); Java classes use `class`
+--   event   = `/` separator in qualified symbols (`str/trim`)
+hl["@lsp.type.keyword.clojure"]={fg=c.property}
+hl["@lsp.type.macro.clojure"]={fg=c.keyword}
+hl["@lsp.type.type.clojure"]={fg=c.module,italic=true}
+hl["@lsp.type.event.clojure"]={fg=c.fg_muted}
 for name, val in pairs(hl) do vim.api.nvim_set_hl(0, name, val) end

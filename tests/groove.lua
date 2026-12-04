@@ -58,7 +58,8 @@ local function check()
   for _,cap in ipairs(caps) do if cap.capture=='variable.builtin' then builtin=true end end
   assert(builtin,'Missing JS builtin capture at '..col..': '..vim.inspect(caps))
  end
- print('PASS actual :Inspect captures: keyword/function/string/type/number/property/builtin; JSON/Date/console')
+ for g,r in pairs({['@string.special.symbol.clojure']='property',['@function.macro.clojure']='keyword',['@function.builtin.clojure']='function',['@lsp.type.keyword.clojure']='property',['@lsp.type.macro.clojure']='keyword',['@lsp.type.type.clojure']='module',['@lsp.type.event.clojure']='fg_muted'}) do hl(g,r) end
+ print('PASS actual :Inspect captures: keyword/function/string/type/number/property/builtin; JSON/Date/console; Clojure')
 end
 local ok,err=xpcall(check,debug.traceback)
 if not ok then vim.api.nvim_err_writeln(err);vim.cmd('cquit 1') end

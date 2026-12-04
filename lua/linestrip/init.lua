@@ -1,9 +1,10 @@
 -- linestrip: a line-length strip at column `limit + 1`.
 --
--- Every visible line gets one cell at the first column past the limit, coloured by how long the
--- lines around it are (a triangular sliding-window average, so the strip forms a smooth gradient
--- that doesn't depend on the cursor). Lines that actually exceed the limit get the "over" colour
--- on the offending character itself. Purely visual: no textwidth, no wrapping, no warnings.
+-- Every visible line shorter than the limit gets one cell in empty space at column `limit + 1`,
+-- coloured by how long the lines around it are (a triangular sliding-window average, so the strip
+-- forms a smooth gradient that doesn't depend on the cursor). Lines that reach or exceed column
+-- `limit + 1` (including inline or EOL virtual text) are left untouched so the strip never draws
+-- on top of characters. Purely visual: no textwidth, no wrapping, no warnings.
 --
 -- Colours come from four highlight groups, interpolated into `steps` shades:
 --   LineStripFaint   ratio 0    (empty and short lines; always visible)
@@ -195,31 +196,48 @@ local function on_win(_, winid, bufnr)
   frames[winid] = frame
 end
 
+local function virt_text_width(chunks)
+  local w = 0
+  for _, chunk in ipairs(chunks) do
+    w = w + api.nvim_strwidth(chunk[1])
+  end
+  return w
+end
+
+--- Extra display cells added on `row` by inline or EOL virtual text from other namespaces.
+local function extra_virt_width(bufnr, row)
+  local marks = api.nvim_buf_get_extmarks(bufnr, -1, { row, 0 }, { row, -1 }, {
+    details = true,
+    type = "virt_text",
+  })
+  local extra = 0
+  for _, mark in ipairs(marks) do
+    local d = mark[4]
+    if d and d.ns_id ~= ns and d.virt_text then
+      local pos = d.virt_text_pos
+      if pos == "inline" or pos == "eol" or pos == "eol_right_align" then
+        extra = extra + virt_text_width(d.virt_text)
+      end
+    end
+  end
+  return extra
+end
+
 local function on_line(_, winid, bufnr, row)
   local frame = frames[winid]
   if not frame then
     return
   end
   local limit = M.config.limit
-  if frame.width(row) > limit then
-    -- Colour the character at column `limit + 1` itself instead of covering it.
-    local line = api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1]
-    local byte = vim.fn.virtcol2col(winid, row + 1, limit + 1) -- 1-based
-    if byte > 0 then
-      local end_col = byte + vim.str_utf_end(line, byte)
-      api.nvim_buf_set_extmark(bufnr, ns, row, byte - 1, {
-        end_col = math.min(end_col, #line),
-        hl_group = "LineStripOver",
-        priority = M.config.priority,
-        ephemeral = true,
-      })
-    end
+  local w = frame.width(row)
+  if w > limit or (w + extra_virt_width(bufnr, row)) > limit then
     return
   end
   local ratio = M.smooth(frame.ratio, row, frame.last, M.config.radius)
   api.nvim_buf_set_extmark(bufnr, ns, row, 0, {
     virt_text = { { " ", M.group_for(ratio) } },
     virt_text_win_col = frame.col,
+    virt_text_hide = true,
     priority = M.config.priority,
     ephemeral = true,
   })

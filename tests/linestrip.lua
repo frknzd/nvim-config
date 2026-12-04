@@ -88,6 +88,47 @@ local ok, err = xpcall(function()
   update()
   assert(marks and #marks == 0, "No marks while the strip is toggled off")
   linestrip.set_enabled(true)
+
+  -- Rendering: never draw on top of buffer characters or inline virtual text.
+  vim.o.columns = 120
+  local rbuf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(rbuf)
+  vim.wo.number = false
+  vim.wo.relativenumber = false
+  vim.wo.signcolumn = "no"
+  vim.wo.foldcolumn = "0"
+  vim.wo.statuscolumn = ""
+  vim.api.nvim_buf_set_lines(rbuf, 0, -1, false, {
+    string.rep("a", 100) .. "Z" .. "bbbb", -- 105 chars: 'Z' at col 101
+    string.rep("a", 95) .. "W", -- 96 chars + 10-char inline hint -> 'W' past col 101
+    "short", -- 5 chars: strip should appear at col 101
+  })
+  local hint_ns = vim.api.nvim_create_namespace("test_hint")
+  vim.api.nvim_buf_set_extmark(rbuf, hint_ns, 1, 90, {
+    virt_text = { { ": SomeType", "Comment" } },
+    virt_text_pos = "inline",
+  })
+  vim.cmd("redraw!")
+  local win = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1]
+  local r1, r2, r3 = win.winrow, win.winrow + 1, win.winrow + 2
+  local c0 = win.wincol + win.textoff - 1
+  assert(vim.fn.nr2char(vim.fn.screenchar(r1, c0 + 101)) == "Z", "Long line character must remain intact")
+  assert(
+    vim.fn.screenattr(r1, c0 + 101) == vim.fn.screenattr(r1, c0 + 100),
+    "Long line must not get LineStripOver drawn on top of text"
+  )
+  local row2 = {}
+  for col = 91, 106 do
+    row2[#row2 + 1] = vim.fn.nr2char(vim.fn.screenchar(r2, c0 + col))
+  end
+  assert(
+    table.concat(row2) == ": SomeTypeaaaaaW",
+    "Inline virtual text and trailing chars must not be overwritten: " .. table.concat(row2)
+  )
+  assert(
+    vim.fn.screenattr(r3, c0 + 101) ~= vim.fn.screenattr(r3, c0 + 102),
+    "Short line must still render the strip at col 101"
+  )
 end, debug.traceback)
 
 if not ok then

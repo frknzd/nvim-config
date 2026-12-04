@@ -797,12 +797,16 @@ hl.SnacksDiffAddLineNr = {fg=c.added_fg, bg=c.added_bg}
 hl.SnacksDiffDeleteLineNr = {fg=c.removed_fg, bg=c.removed_bg}
 hl.Cursor = {fg=c.bg,bg=c.cursor}
 for _, group in ipairs({"@module", "@module.builtin"}) do hl[group]={fg=c.module,italic=true} end
-for _, group in ipairs({"@function.builtin", "@variable.builtin"}) do hl[group]={fg=c.special,italic=true} end
+hl["@function.builtin"]={fg=c["function"],italic=true}
+for _, group in ipairs({"@variable.builtin", "@variable.parameter", "@variable.parameter.builtin"}) do
+ hl[group]={fg=c.special,italic=true}
+end
+hl["@constructor"]={fg=c.special}
 hl["@tag.builtin"]={fg=c.keyword,italic=true}
 hl["@tag.attribute"]={fg=c.type,italic=true}
 hl["@comment.note"]={fg=c.bg,bg=c.hint}
 hl["@lsp.typemod.variable.readonly"]={link="@constant"}
-hl["@lsp.typemod.class.defaultLibrary"]={link="@variable.builtin"}
+hl["@lsp.typemod.class.defaultLibrary"]={link="@type.builtin"}
 for _, group in ipairs({"@string.special.path", "@string.special.url", "@markup.link.url", "qfFileName", "DapUISource", "DapUIBreakpointsPath", "LazyUrl", "GrugFarResultsPath"}) do
  hl[group]={fg=c.path,underline=group:find("url") ~= nil}
 end
@@ -819,6 +823,7 @@ end
 for _, kind in ipairs({"Enum","Class","Struct","Interface"}) do
  hl["BlinkCmpKind"..kind]={fg=c.type}; hl["CmpItemKind"..kind]={fg=c.type}
 end
+hl.BlinkCmpKindConstructor={fg=c.special}; hl.CmpItemKindConstructor={fg=c.special}
 for _, group in ipairs({"BlinkCmpKindOperator", "CmpItemKindOperator"}) do hl[group]={fg=c.fg_sub} end
 for _, group in ipairs({"BlinkCmpKindFolder", "CmpItemKindFolder"}) do hl[group]={fg=c.directory} end
 hl.SnacksPickerLink={fg=c.symlink}
@@ -836,9 +841,13 @@ hl.LineStripNeutral={bg=c.strip_neutral}
 hl.LineStripNear={bg=c.strip_near}
 hl.LineStripOver={bg=c.strip_over}
 hl.SatelliteLineLength={fg=c.strip_mark}
--- Clojure: keep c.special rare (reader macros, dynamic vars, regex/escapes)
--- instead of colouring :keywords, core macros, and core functions all orange.
-hl["@string.special.symbol.clojure"]={fg=c.property}
+-- Clojure: keep all 7 roles distinct and balanced:
+--   :keywords    = orange (c.special, matching global @string.special.symbol)
+--   core macros  = red (c.keyword, matching control flow/declarations)
+--   core fns     = upright aqua (c["function"])
+--   namespaces   = italic blue (c.module)
+--   Java classes = yellow (c.type via @lsp.type.class)
+hl["@string.special.symbol.clojure"]={fg=c.special}
 hl["@function.macro.clojure"]={fg=c.keyword}
 hl["@function.builtin.clojure"]={fg=c["function"]}
 -- clojure-lsp semantic tokens:
@@ -847,7 +856,7 @@ hl["@function.builtin.clojure"]={fg=c["function"]}
 --             control flow (when/if/cond/loop/for) combines through cleanly
 --   type    = namespace alias (`str` in `str/trim`); Java classes use `class`
 --   event   = `/` separator in qualified symbols (`str/trim`)
-hl["@lsp.type.keyword.clojure"]={fg=c.property}
+hl["@lsp.type.keyword.clojure"]={fg=c.special}
 hl["@lsp.type.macro.clojure"]={fg=c.keyword}
 hl["@lsp.type.type.clojure"]={fg=c.module,italic=true}
 hl["@lsp.type.event.clojure"]={fg=c.fg_muted}

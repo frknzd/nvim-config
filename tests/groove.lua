@@ -6,7 +6,7 @@ local function check()
   local got=vim.api.nvim_get_hl(0,{name=group,link=false})
   assert(got.fg==tonumber(c[role]:sub(2),16),group..' expected '..role..': '..vim.inspect(got))
  end
- for g,r in pairs({['@keyword']='keyword',['@function']='function',['@string']='string',['@type']='type',['@number']='constant',['@property']='property',['@variable.builtin']='special',['@operator']='fg_sub',['@module']='module'}) do hl(g,r) end
+ for g,r in pairs({['@keyword']='keyword',['@function']='function',['@function.builtin']='function',['@string']='string',['@type']='type',['@number']='constant',['@property']='property',['@variable.builtin']='special',['@variable.parameter']='special',['@constructor']='special',['@operator']='fg_sub',['@module']='module',['@lsp.typemod.class.defaultLibrary']='type'}) do hl(g,r) end
  assert(vim.api.nvim_get_hl(0,{name='DiagnosticUnderlineError'}).undercurl)
  assert(vim.api.nvim_get_hl(0,{name='DiagnosticVirtualTextError'}).italic)
  assert(vim.api.nvim_get_hl(0,{name='@keyword.return'}).italic)
@@ -48,7 +48,7 @@ local function check()
  buf=captures('lua',{'print(self)'})
  local found=false
  for _,cap in ipairs(vim.inspect_pos(buf,0,1,{treesitter=true,semantic_tokens=false,extmarks=false,syntax=false}).treesitter) do
-  if cap.capture=='function.builtin' then hl('@'..cap.capture,'special');found=true end
+  if cap.capture=='function.builtin' then hl('@'..cap.capture,'function');found=true end
  end
  assert(found,'Missing actual builtin capture')
  buf=captures('javascript',{'JSON.stringify(true); Date.now(); console.log(42);'})
@@ -58,7 +58,7 @@ local function check()
   for _,cap in ipairs(caps) do if cap.capture=='variable.builtin' then builtin=true end end
   assert(builtin,'Missing JS builtin capture at '..col..': '..vim.inspect(caps))
  end
- for g,r in pairs({['@string.special.symbol.clojure']='property',['@function.macro.clojure']='keyword',['@function.builtin.clojure']='function',['@lsp.type.keyword.clojure']='property',['@lsp.type.macro.clojure']='keyword',['@lsp.type.type.clojure']='module',['@lsp.type.event.clojure']='fg_muted'}) do hl(g,r) end
+ for g,r in pairs({['@string.special.symbol.clojure']='special',['@function.macro.clojure']='keyword',['@function.builtin.clojure']='function',['@lsp.type.keyword.clojure']='special',['@lsp.type.macro.clojure']='keyword',['@lsp.type.type.clojure']='module',['@lsp.type.event.clojure']='fg_muted'}) do hl(g,r) end
  print('PASS actual :Inspect captures: keyword/function/string/type/number/property/builtin; JSON/Date/console; Clojure')
 end
 local ok,err=xpcall(check,debug.traceback)

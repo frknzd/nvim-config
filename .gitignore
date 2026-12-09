@@ -6,3 +6,5 @@ debug
 foo.*
 *.log
 data
+.clj-kondo/.cache
+.lsp/.cache

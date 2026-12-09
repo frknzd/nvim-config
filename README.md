@@ -50,11 +50,18 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | `vo` / `vc` | Open / close |
 | `vs` | Staged changes |
 | `vm` | Current branch vs `origin/HEAD` (PR review) |
+| `vp` | Current branch vs a picked stack parent (`parent...HEAD`) |
+| `vl` | Stack commits one by one (`parent..HEAD` history) |
 | `vh` | History of current file (or selection in visual mode) |
 | `vH` | Repo history |
 | `vf` / `vr` | Toggle file panel / refresh |
 
 `q` closes diffview from any of its windows.
+
+`vp`, `vl` and gitsigns' `<leader>ghP` share one base picker (`lua/config/git_base.lua`).
+The nearest ancestor branch is listed first as "stack parent", so `<CR>` usually picks it.
+`<leader>ghP` switches signs, hunk previews and `<leader>ghd` in every buffer to diff against
+the point where the branch left that parent; press it again to go back to the index.
 
 ## Completion & LSP (`lsp.lua`)
 

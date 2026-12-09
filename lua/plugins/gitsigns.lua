@@ -1,3 +1,7 @@
+-- Base picked with <leader>ghP (shared by all buffers), nil = index.
+local stack_ref ---@type string?
+local stack_pending = false
+
 return {
   {
     "lewis6991/gitsigns.nvim",
@@ -40,6 +44,40 @@ return {
             vim.notify(comparing_origin and "Git signs: comparing with origin merge base" or "Git signs: comparing with index")
           end))
         end, { buffer = bufnr, desc = "Toggle Origin Diff Signs" })
+
+        -- Signs, hunks and <leader>ghd in every buffer compare against where
+        -- this branch left its stack parent (same base as <leader>gvp).
+        vim.keymap.set("n", "<leader>ghP", function()
+          if stack_pending then
+            return
+          end
+          local function apply(sha, ref)
+            stack_pending = true
+            gs.change_base(sha, true, vim.schedule_wrap(function(err)
+              stack_pending = false
+              if err then
+                vim.notify(tostring(err), vim.log.levels.WARN)
+                return
+              end
+              stack_ref = ref
+              vim.notify(ref and ("Git signs: comparing with stack parent " .. ref) or "Git signs: comparing with index")
+            end))
+          end
+
+          if stack_ref then
+            return apply(nil, nil)
+          end
+          local git_base = require("config.git_base")
+          local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(bufnr))
+          git_base.pick(function(ref)
+            local sha, err = git_base.merge_base(ref, dir)
+            if not sha then
+              vim.notify("Could not find a merge base with " .. ref .. ": " .. (err or ""), vim.log.levels.WARN)
+              return
+            end
+            apply(sha, ref)
+          end, dir)
+        end, { buffer = bufnr, desc = "Toggle Stack Parent Diff Signs" })
       end
     end,
   },

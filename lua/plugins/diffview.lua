@@ -28,6 +28,24 @@ return {
       { "<leader>gvc", "<cmd>DiffviewClose<cr>", desc = "Close" },
       { "<leader>gvs", "<cmd>DiffviewOpen --staged<cr>", desc = "Staged Changes" },
       { "<leader>gvm", "<cmd>DiffviewOpen origin/HEAD...HEAD --imply-local<cr>", desc = "Branch vs Default (PR review)" },
+      {
+        "<leader>gvp",
+        function()
+          require("config.git_base").pick(function(ref)
+            vim.cmd("DiffviewOpen " .. ref .. "...HEAD --imply-local")
+          end)
+        end,
+        desc = "Branch vs Stack Parent",
+      },
+      {
+        "<leader>gvl",
+        function()
+          require("config.git_base").pick(function(ref)
+            vim.cmd("DiffviewFileHistory --range=" .. ref .. "..HEAD")
+          end)
+        end,
+        desc = "Stack Commits (one by one)",
+      },
       { "<leader>gvh", "<cmd>DiffviewFileHistory %<cr>", desc = "File History (current file)" },
       { "<leader>gvH", "<cmd>DiffviewFileHistory<cr>", desc = "Repo History" },
       { "<leader>gvh", ":DiffviewFileHistory<cr>", mode = "x", desc = "Selection History" },

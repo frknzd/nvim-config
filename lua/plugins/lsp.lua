@@ -217,6 +217,23 @@ return {
             require("config.clojure_completion").attach(client)
           end,
         },
+        -- Same as lspconfig's cmd, but started *in* root_dir. Tailwind (and
+        -- configs that check their `content` paths) resolve relative to
+        -- process.cwd(), so starting from nvim's cwd (e.g. a monorepo root)
+        -- makes tailwind.config.js fail to load.
+        tailwindcss = {
+          cmd = function(dispatchers, config)
+            local cmd = "tailwindcss-language-server"
+            local root = config and config.root_dir
+            if root then
+              local local_cmd = vim.fs.joinpath(root, "node_modules/.bin", cmd)
+              if vim.fn.executable(local_cmd) == 1 then
+                cmd = local_cmd
+              end
+            end
+            return vim.lsp.rpc.start({ cmd, "--stdio" }, dispatchers, { cwd = root })
+          end,
+        },
         zls = {
           settings = {
             zls = {

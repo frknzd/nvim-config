@@ -1,7 +1,7 @@
 -- Shared "review base" for stacked branches.
 --
--- Diffview (<leader>gvp / <leader>gvl) and gitsigns (<leader>ghp) pick the
--- parent branch here, so you choose it once and every view uses the same one.
+-- Diffview (<leader>gvp / <leader>gvl) and gitsigns (<leader>ghP) pick the
+-- base here; the last pick per repository is offered again.
 -- The picker puts the closest ancestor branch first, so <CR> usually works.
 local M = {}
 
@@ -30,12 +30,19 @@ M.selected = {}
 --- Nearest branch below HEAD on the first-parent chain, i.e. the branch this
 --- one is stacked on. Prefers the local branch name over origin/<name>.
 ---@param cwd string?
+---@param current string? current branch name (looked up when omitted)
 ---@return string?
-function M.guess_parent(cwd)
-  local current = git({ "branch", "--show-current" }, cwd) or ""
+function M.guess_parent(cwd, current)
+  current = current or git({ "branch", "--show-current" }, cwd) or ""
   local out = git({
-    "log", "--first-parent", "-n", "300", "--format=%D",
-    "--decorate-refs=refs/heads/", "--decorate-refs=refs/remotes/origin/", "HEAD",
+    "log",
+    "--first-parent",
+    "-n",
+    "300",
+    "--format=%D",
+    "--decorate-refs=refs/heads/",
+    "--decorate-refs=refs/remotes/origin/",
+    "HEAD",
   }, cwd)
   if not out then
     return nil
@@ -55,12 +62,11 @@ function M.guess_parent(cwd)
 end
 
 ---@param cwd string?
+---@param last string? last picked ref in this repository
 ---@return string[] refs, string? parent
-local function candidates(cwd)
+local function candidates(cwd, last)
   local current = git({ "branch", "--show-current" }, cwd) or ""
-  local parent = M.guess_parent(cwd)
-  local top = M.toplevel(cwd)
-  local last = top and M.selected[top]
+  local parent = M.guess_parent(cwd, current)
 
   local refs, seen = {}, {}
   local function add(ref)
@@ -71,7 +77,8 @@ local function candidates(cwd)
   end
   add(parent)
   add(last)
-  local out = git({ "for-each-ref", "--sort=-committerdate", "--count=40", "--format=%(refname:short)", "refs/heads/" }, cwd)
+  local out =
+    git({ "for-each-ref", "--sort=-committerdate", "--count=40", "--format=%(refname:short)", "refs/heads/" }, cwd)
   for ref in vim.gsplit(out or "", "\n", { plain = true }) do
     add(ref)
   end
@@ -88,8 +95,8 @@ function M.pick(cb, cwd)
     vim.notify("Not inside a git repository", vim.log.levels.WARN)
     return
   end
-  local refs, parent = candidates(cwd)
   local last = M.selected[top]
+  local refs, parent = candidates(cwd, last)
   vim.ui.select(refs, {
     prompt = "Stack base",
     format_item = function(ref)

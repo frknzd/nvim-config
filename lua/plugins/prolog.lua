@@ -19,7 +19,7 @@ return {
         callback = function()
           require("nvim-treesitter.parsers").prolog = {
             install_info = {
-              path = vim.fn.stdpath("data") .. "/lazy/tree-sitter-prolog",
+              path = require("lazy.core.config").plugins["tree-sitter-prolog"].dir,
               location = "grammars/prolog",
               queries = "grammars/prolog/queries",
             },

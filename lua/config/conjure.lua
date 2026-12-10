@@ -6,6 +6,7 @@ local M = {}
 
 function M.setup()
   vim.g["conjure#client#clojure#nrepl#connection#auto_repl#enabled"] = false
+  vim.g["conjure#client#clojure#nrepl#mapping#auto_repl_restart"] = false -- \car: no auto-REPL to restart
 
   local port_files = {
     jvm = { ".nrepl-port" },

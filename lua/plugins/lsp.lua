@@ -1,7 +1,5 @@
 local function is_editor_window(win)
-  return win ~= 0
-    and vim.api.nvim_win_is_valid(win)
-    and vim.api.nvim_win_get_config(win).relative == ""
+  return win ~= 0 and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative == ""
 end
 
 local function find_editor_window()
@@ -104,10 +102,7 @@ local function dim_inactive_signature_help(signature_window)
   local blink_namespace = require("blink.cmp.config").appearance.highlight_ns
   local active_mark
   for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buffer, blink_namespace, 0, -1, { details = true })) do
-    if
-      mark[4].hl_group == "BlinkCmpSignatureHelpActiveParameter"
-      and (not active_mark or mark[1] > active_mark[1])
-    then
+    if mark[4].hl_group == "BlinkCmpSignatureHelpActiveParameter" and (not active_mark or mark[1] > active_mark[1]) then
       active_mark = mark
     end
   end
@@ -218,6 +213,8 @@ return {
     "neovim/nvim-lspconfig",
     opts = {
       servers = {
+        -- Insert-mode signature help is blink's <C-Space> (below); keep <C-k> for digraphs.
+        ["*"] = { keys = { { "<c-k>", false, mode = "i" } } },
         clojure_lsp = {
           root_dir = clojure_root,
           on_attach = function(client)
@@ -229,6 +226,23 @@ return {
         -- process.cwd(), so starting from nvim's cwd (e.g. a monorepo root)
         -- makes tailwind.config.js fail to load.
         tailwindcss = {
+          -- lspconfig falls back to `.git` (for Tailwind v4), which starts the server for every
+          -- HTML/JS/Clojure/... file in any repository. Only start where Tailwind is configured.
+          root_dir = function(bufnr, on_dir)
+            local fname = vim.api.nvim_buf_get_name(bufnr)
+            local markers = {}
+            for _, name in ipairs({ "tailwind.config", "postcss.config" }) do
+              for _, ext in ipairs({ "js", "cjs", "mjs", "ts" }) do
+                markers[#markers + 1] = name .. "." .. ext
+              end
+            end
+            -- package.json files that list `tailwindcss` (e.g. v4 projects without a config file).
+            markers = require("lspconfig.util").insert_package_json(markers, "tailwindcss", fname)
+            local found = vim.fs.find(markers, { path = vim.fs.dirname(fname), upward = true })[1]
+            if found then
+              on_dir(vim.fs.dirname(found))
+            end
+          end,
           cmd = function(dispatchers, config)
             local cmd = "tailwindcss-language-server"
             local root = config and config.root_dir

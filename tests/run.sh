@@ -1,0 +1,20 @@
+#!/bin/sh
+# Run every headless regression test: tests/run.sh
+cd "$(dirname "$0")/.." || exit 1
+status=0
+run() {
+  name=$1
+  shift
+  if out=$("$@" 2>&1); then
+    printf 'ok    %s\n' "$name"
+  else
+    printf 'FAIL  %s\n%s\n' "$name" "$out"
+    status=1
+  fi
+}
+for t in config groove linestrip; do
+  run "$t" nvim --headless "+luafile tests/$t.lua" '+qa!'
+done
+run clojure-completion nvim --headless --clean -l tests/clojure-completion.lua
+run structural-editing nvim --headless --clean -l tests/structural-editing.lua
+exit $status

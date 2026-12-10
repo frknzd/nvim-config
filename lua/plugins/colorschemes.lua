@@ -1,23 +1,15 @@
 local c = require("groove.palette")
 
 return {
-  -- Old colorschemes (vscode.nvim was the Ember base; the other two ship with LazyVim).
-  { "Mofiqul/vscode.nvim", enabled = false },
+  -- Colorschemes bundled with LazyVim; Groove replaces them.
   { "folke/tokyonight.nvim", enabled = false },
   { "catppuccin/nvim", name = "catppuccin", enabled = false },
-  { "loctvl842/monokai-pro.nvim", enabled = false },
-  { "ellisonleao/gruvbox.nvim", enabled = false },
 
   {
     "LazyVim/LazyVim",
     opts = {
       colorscheme = "groove",
     },
-  },
-
-  {
-    "neovim/nvim-lspconfig",
-    opts = { diagnostics = { underline = true, signs = true, virtual_text = { prefix = "●" } } },
   },
 
   -- Statusline: mode badges come from the lualine theme; here we colour the

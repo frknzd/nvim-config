@@ -15,8 +15,14 @@ local function fit_picker_list(picker)
     local root = layout.opts.layout
     local left, preview = root[1], root[2]
     -- Leave stacked layouts, sidebars and pickers without a right preview alone.
-    if root.box ~= "horizontal" or root.width ~= 0 or root.relative == "win" or #root ~= 2
-      or left.box ~= "vertical" or preview.win ~= "preview" or not layout:needs_layout("preview")
+    if
+      root.box ~= "horizontal"
+      or root.width ~= 0
+      or root.relative == "win"
+      or #root ~= 2
+      or left.box ~= "vertical"
+      or preview.win ~= "preview"
+      or not layout:needs_layout("preview")
     then
       return
     end
@@ -75,8 +81,20 @@ return {
     "folke/snacks.nvim",
     keys = {
       -- Fuzzy-match every non-blank line in the project (like fzf over `rg`).
-      { "<leader>sz", function() Snacks.picker.pick("fuzzy_grep", { cwd = LazyVim.root() }) end, desc = "Fuzzy Grep (Root Dir)" },
-      { "<leader>sZ", function() Snacks.picker.pick("fuzzy_grep") end, desc = "Fuzzy Grep (cwd)" },
+      {
+        "<leader>sz",
+        function()
+          Snacks.picker.pick("fuzzy_grep", { cwd = LazyVim.root() })
+        end,
+        desc = "Fuzzy Grep (Root Dir)",
+      },
+      {
+        "<leader>sZ",
+        function()
+          Snacks.picker.pick("fuzzy_grep")
+        end,
+        desc = "Fuzzy Grep (cwd)",
+      },
     },
     opts = {
       -- snacks writes ~/.cache/nvim/lazygit-theme.yml by resolving these

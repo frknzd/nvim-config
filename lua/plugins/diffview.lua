@@ -1,17 +1,9 @@
--- diffview.nvim: tabpage-based git diff / file history viewer.
--- All mappings live under <leader>gv, which is unused by LazyVim's git keys
--- (<leader>g{b,B,c,d,D,e,f,g,G,h*,i,I,l,L,o,p,P,r,s,S,Y}).
+-- diffview.nvim: tabpage-based git diff / file history viewer, under <leader>gv (unused by LazyVim).
+-- Inside a view use diffview's own keys: <leader>b file panel, R refresh, q close (below).
 return {
   {
     "sindrets/diffview.nvim",
-    cmd = {
-      "DiffviewOpen",
-      "DiffviewClose",
-      "DiffviewToggleFiles",
-      "DiffviewFocusFiles",
-      "DiffviewRefresh",
-      "DiffviewFileHistory",
-    },
+    cmd = { "DiffviewOpen", "DiffviewClose", "DiffviewFileHistory" },
     keys = {
       {
         "<leader>gvv",
@@ -22,12 +14,14 @@ return {
             vim.cmd("DiffviewClose")
           end
         end,
-        desc = "Toggle Diffview",
+        desc = "Toggle Diffview (working tree)",
       },
-      { "<leader>gvo", "<cmd>DiffviewOpen<cr>", desc = "Open (working tree vs index)" },
-      { "<leader>gvc", "<cmd>DiffviewClose<cr>", desc = "Close" },
       { "<leader>gvs", "<cmd>DiffviewOpen --staged<cr>", desc = "Staged Changes" },
-      { "<leader>gvm", "<cmd>DiffviewOpen origin/HEAD...HEAD --imply-local<cr>", desc = "Branch vs Default (PR review)" },
+      {
+        "<leader>gvm",
+        "<cmd>DiffviewOpen origin/HEAD...HEAD --imply-local<cr>",
+        desc = "Branch vs Default (PR review)",
+      },
       {
         "<leader>gvp",
         function()
@@ -49,8 +43,6 @@ return {
       { "<leader>gvh", "<cmd>DiffviewFileHistory %<cr>", desc = "File History (current file)" },
       { "<leader>gvH", "<cmd>DiffviewFileHistory<cr>", desc = "Repo History" },
       { "<leader>gvh", ":DiffviewFileHistory<cr>", mode = "x", desc = "Selection History" },
-      { "<leader>gvf", "<cmd>DiffviewToggleFiles<cr>", desc = "Toggle File Panel" },
-      { "<leader>gvr", "<cmd>DiffviewRefresh<cr>", desc = "Refresh" },
     },
     opts = {
       enhanced_diff_hl = true,

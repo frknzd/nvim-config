@@ -3,9 +3,13 @@ local c = require("groove.palette")
 vim.o.termguicolors = true
 vim.o.background = "dark"
 vim.cmd("highlight clear")
-if vim.fn.exists("syntax_on") == 1 then vim.cmd("syntax reset") end
+if vim.fn.exists("syntax_on") == 1 then
+  vim.cmd("syntax reset")
+end
 vim.g.colors_name = "groove"
-for i, color in ipairs(c.ansi) do vim.g["terminal_color_" .. (i-1)] = color end
+for i, color in ipairs(c.ansi) do
+  vim.g["terminal_color_" .. (i - 1)] = color
+end
 ---@type table<string, vim.api.keyset.highlight>
 local hl = {}
 local function link(to)
@@ -147,12 +151,26 @@ hl.qfLineNr = { fg = c.fg_dim }
 
 -- ── Treesitter ──────────────────────────────────────────────────────────────
 -- keywords: declarations upright, control flow italic
-for _, g in ipairs({ "@keyword", "@keyword.function", "@keyword.import", "@keyword.storage", "@keyword.modifier",
-  "@keyword.type", "@keyword.debug", "@keyword.directive.define", "@type.qualifier" }) do
+for _, g in ipairs({
+  "@keyword",
+  "@keyword.function",
+  "@keyword.import",
+  "@keyword.storage",
+  "@keyword.modifier",
+  "@keyword.type",
+  "@keyword.debug",
+  "@keyword.directive.define",
+  "@type.qualifier",
+}) do
   hl[g] = { fg = c.keyword }
 end
-for _, g in ipairs({ "@keyword.return", "@keyword.conditional", "@keyword.repeat", "@keyword.exception",
-  "@keyword.coroutine" }) do
+for _, g in ipairs({
+  "@keyword.return",
+  "@keyword.conditional",
+  "@keyword.repeat",
+  "@keyword.exception",
+  "@keyword.coroutine",
+}) do
   hl[g] = { fg = c.keyword, italic = true }
 end
 hl["@keyword.conditional.ternary"] = { fg = c.module }
@@ -168,8 +186,14 @@ hl["@constructor.lua"] = { fg = c.fg_muted } -- `{}` table constructors are brac
 
 hl["@string"] = { fg = c.string }
 hl["@string.documentation"] = { fg = c.string, italic = true }
-for _, g in ipairs({ "@string.escape", "@string.regexp", "@string.special", "@string.special.symbol",
-  "@punctuation.special", "@character.special" }) do
+for _, g in ipairs({
+  "@string.escape",
+  "@string.regexp",
+  "@string.special",
+  "@string.special.symbol",
+  "@punctuation.special",
+  "@character.special",
+}) do
   hl[g] = { fg = c.special }
 end
 hl["@string.special.url"] = { fg = c.module, underline = true }
@@ -372,15 +396,44 @@ hl.DiffviewSecondary = { fg = c.fg_muted }
 
 -- ── Plugins ─────────────────────────────────────────────────────────────────
 -- Shared float surfaces
-for _, g in ipairs({ "LazyNormal", "MasonNormal", "WhichKeyNormal", "NoiceCmdlinePopup", "NoicePopup",
-  "NoiceConfirm", "NoiceSplit", "NoiceMini", "NoicePopupmenu", "NoiceHover", "SnacksNormal", "SnacksNormalNC",
-  "SnacksInputNormal", "SnacksNotifierHistory", "SnacksNotifierMinimal", "NotifyBackground", "TroubleNormal",
-  "TroubleNormalNC", "DapUIFloatNormal", "GrugFarNormal" }) do
+for _, g in ipairs({
+  "LazyNormal",
+  "MasonNormal",
+  "WhichKeyNormal",
+  "NoiceCmdlinePopup",
+  "NoicePopup",
+  "NoiceConfirm",
+  "NoiceSplit",
+  "NoiceMini",
+  "NoicePopupmenu",
+  "NoiceHover",
+  "SnacksNormal",
+  "SnacksNormalNC",
+  "SnacksInputNormal",
+  "SnacksNotifierHistory",
+  "SnacksNotifierMinimal",
+  "NotifyBackground",
+  "TroubleNormal",
+  "TroubleNormalNC",
+  "DapUIFloatNormal",
+  "GrugFarNormal",
+}) do
   hl[g] = link("NormalFloat")
 end
-for _, g in ipairs({ "LazyBorder", "MasonBorder", "WhichKeyBorder", "NoiceCmdlinePopupBorder", "NoicePopupBorder",
-  "NoiceConfirmBorder", "NoiceSplitBorder", "NoicePopupmenuBorder", "NoiceHoverBorder", "SnacksInputBorder",
-  "SnacksWinSeparator", "DapUIFloatBorder" }) do
+for _, g in ipairs({
+  "LazyBorder",
+  "MasonBorder",
+  "WhichKeyBorder",
+  "NoiceCmdlinePopupBorder",
+  "NoicePopupBorder",
+  "NoiceConfirmBorder",
+  "NoiceSplitBorder",
+  "NoicePopupmenuBorder",
+  "NoiceHoverBorder",
+  "SnacksInputBorder",
+  "SnacksWinSeparator",
+  "DapUIFloatBorder",
+}) do
   hl[g] = link("FloatBorder")
 end
 for _, g in ipairs({ "WhichKeyTitle", "NoiceCmdlinePopupTitle", "NoiceConfirmTitle", "SnacksTitle", "SnacksInputTitle" }) do
@@ -502,14 +555,34 @@ hl.BlinkCmpScrollBarGutter = { bg = c.bg1 }
 hl.BlinkCmpSignatureHelpActiveParameter = { bg = c.info_bg }
 hl.BlinkCmpSignatureHelpInactive = { fg = c.fg_dim }
 local kinds = {
-  Function = c.focus, Method = c.focus, Constructor = c.type,
-  Keyword = c.keyword, Operator = c.module,
-  Type = c.type, Class = c.type, Struct = c.type, Interface = c.type, TypeParameter = c.type,
-  Variable = c.fg, Field = c.fg, Property = c.fg,
-  Constant = c.constant, Enum = c.constant, EnumMember = c.constant, Value = c.constant, Unit = c.constant, Color = c.constant,
-  Module = c.module, Namespace = c.module, Package = c.module, Reference = c.module,
-  Snippet = c.special, Event = c.special,
-  Text = c.fg_muted, File = c.fg, Folder = c.focus,
+  Function = c.focus,
+  Method = c.focus,
+  Constructor = c.type,
+  Keyword = c.keyword,
+  Operator = c.module,
+  Type = c.type,
+  Class = c.type,
+  Struct = c.type,
+  Interface = c.type,
+  TypeParameter = c.type,
+  Variable = c.fg,
+  Field = c.fg,
+  Property = c.fg,
+  Constant = c.constant,
+  Enum = c.constant,
+  EnumMember = c.constant,
+  Value = c.constant,
+  Unit = c.constant,
+  Color = c.constant,
+  Module = c.module,
+  Namespace = c.module,
+  Package = c.module,
+  Reference = c.module,
+  Snippet = c.special,
+  Event = c.special,
+  Text = c.fg_muted,
+  File = c.fg,
+  Folder = c.focus,
 }
 for kind, colour in pairs(kinds) do
   hl["BlinkCmpKind" .. kind] = { fg = colour }
@@ -708,7 +781,6 @@ hl.GrooveStatusFile = { fg = c.fg_muted }
 hl.GrooveStatusModified = { fg = c.fg_bright }
 hl.GrooveStatusDir = { fg = c.fg_dim }
 
-
 hl.Search = { fg = c.fg_bright, bg = c.search_bg }
 hl.MatchParen = { fg = c.fg_bright, bg = c.bg3, bold = true }
 hl.IncSearch = { fg = c.bg, bg = c.warning }
@@ -745,119 +817,205 @@ hl["@markup.heading.3"] = { fg = c.fg_bright, bold = true }
 hl["@markup.heading.4"] = { fg = c.fg_bright, bold = true }
 hl["@markup.heading.5"] = { fg = c.fg_bright, bold = true }
 hl["@markup.heading.6"] = { fg = c.fg_bright, bold = true }
-for _, kind in ipairs({"Field", "Property"}) do
- hl["BlinkCmpKind" .. kind] = {fg=c.fg_sub}
- hl["CmpItemKind" .. kind] = {fg=c.fg_sub}
+for _, kind in ipairs({ "Field", "Property" }) do
+  hl["BlinkCmpKind" .. kind] = { fg = c.fg_sub }
+  hl["CmpItemKind" .. kind] = { fg = c.fg_sub }
 end
-hl.CmpItemKindEnum = {fg=c.type}
+hl.CmpItemKindEnum = { fg = c.type }
 
-for _, group in ipairs({"@string.special.path", "@string.special.url", "@markup.link.url", "qfFileName", "DapUISource", "DapUIBreakpointsPath", "LazyUrl", "GrugFarResultsPath"}) do
- hl[group] = {fg=c.path, underline=group:find("url") ~= nil}
+for _, group in ipairs({
+  "@string.special.path",
+  "@string.special.url",
+  "@markup.link.url",
+  "qfFileName",
+  "DapUISource",
+  "DapUIBreakpointsPath",
+  "LazyUrl",
+  "GrugFarResultsPath",
+}) do
+  hl[group] = { fg = c.path, underline = group:find("url") ~= nil }
 end
-hl.SnacksPickerLink = {fg=c.symlink}
-hl["@function.builtin"] = {fg=c.module, italic=true}
+hl.SnacksPickerLink = { fg = c.symlink }
+hl["@function.builtin"] = { fg = c.module, italic = true }
 -- Separate diagnostics from syntax roles (especially Groove Clear's neutral hint).
-for name, role in pairs({Error="error",Warn="warning",Info="info",Hint="hint",Ok="success"}) do
- for _, prefix in ipairs({"Diagnostic", "DiagnosticSign", "DiagnosticFloating"}) do hl[prefix..name]={fg=c[role]} end
- for _, prefix in ipairs({"DiagnosticVirtualText", "DiagnosticVirtualLines"}) do hl[prefix..name]={fg=c[role],italic=true} end
- hl["DiagnosticUnderline"..name]={sp=c[role],undercurl=true}
+for name, role in pairs({ Error = "error", Warn = "warning", Info = "info", Hint = "hint", Ok = "success" }) do
+  for _, prefix in ipairs({ "Diagnostic", "DiagnosticSign", "DiagnosticFloating" }) do
+    hl[prefix .. name] = { fg = c[role] }
+  end
+  for _, prefix in ipairs({ "DiagnosticVirtualText", "DiagnosticVirtualLines" }) do
+    hl[prefix .. name] = { fg = c[role], italic = true }
+  end
+  hl["DiagnosticUnderline" .. name] = { sp = c[role], undercurl = true }
 end
 
 -- Final semantic assignments: never infer a role from its old hue.
 local roles = {
-  Function="function", ["@function"]="function", ["@function.call"]="function",
-  ["@function.method"]="function", ["@function.method.call"]="function",
-  ["@variable.member"]="property", ["@property"]="property", ["@field"]="property",
-  Operator="fg_sub", ["@operator"]="fg_sub", Directory="directory", Tag="keyword",
-  ["@tag"]="keyword", ["@markup.list"]="special", ["@markup.link"]="function",
-  ["@markup.link.label"]="function", ["@comment.note"]="hint",
-  gitcommitBranch="branch", DiffviewReference="branch", DiffviewFolderName="directory",
-  DiffviewFolderSign="directory", SnacksPickerDirectory="directory",
-  SnacksPickerGitBranch="branch", SnacksPickerGitBranchCurrent="branch",
-  SnacksPickerSpinner="warning", SatelliteDiagnosticInfo="info", SatelliteDiagnosticHint="hint",
-  RenderMarkdownInfo="info", RenderMarkdownHint="hint", RenderMarkdownLink="function",
-  RenderMarkdownBullet="special", MiniIconsAzure="blue", MiniIconsBlue="blue",
-  MiniIconsCyan="aqua", MiniIconsOrange="orange", MiniIconsPurple="purple", MiniIconsRed="red",
-  LazyGitSearchingBorder="focus", LazyGitCherryPickedFg="branch",
-  TelescopeMatching="focus", FzfLuaFzfMatch="focus",
-  NeoTreeDirectoryName="directory", NeoTreeDirectoryIcon="directory", NvimTreeFolderName="directory", OilDir="directory",
-  NeoTreeFileName="fg", NvimTreeNormal="fg", OilFile="fg", OilHidden="fg_dim",
-  NeoTreeSymbolicLinkTarget="symlink", OilLink="symlink", OilFileExecutable="executable",
-  Added="added_fg", Removed="removed_fg",
-  ["@diff.plus"]="added_fg", ["@diff.minus"]="removed_fg",
-  GitSignsAdd="added_fg", GitSignsDelete="removed_fg",
-  DiffviewFilePanelInsertions="added_fg", DiffviewFilePanelDeletions="removed_fg",
-  DiffviewStatusAdded="added_fg", DiffviewStatusCopied="added_fg", DiffviewStatusDeleted="removed_fg",
-  SatelliteGitSignsAdd="added_fg", SatelliteGitSignsDelete="removed_fg",
+  Function = "function",
+  ["@function"] = "function",
+  ["@function.call"] = "function",
+  ["@function.method"] = "function",
+  ["@function.method.call"] = "function",
+  ["@variable.member"] = "property",
+  ["@property"] = "property",
+  ["@field"] = "property",
+  Operator = "fg_sub",
+  ["@operator"] = "fg_sub",
+  Directory = "directory",
+  Tag = "keyword",
+  ["@tag"] = "keyword",
+  ["@markup.list"] = "special",
+  ["@markup.link"] = "function",
+  ["@markup.link.label"] = "function",
+  ["@comment.note"] = "hint",
+  gitcommitBranch = "branch",
+  DiffviewReference = "branch",
+  DiffviewFolderName = "directory",
+  DiffviewFolderSign = "directory",
+  SnacksPickerDirectory = "directory",
+  SnacksPickerGitBranch = "branch",
+  SnacksPickerGitBranchCurrent = "branch",
+  SnacksPickerSpinner = "warning",
+  SatelliteDiagnosticInfo = "info",
+  SatelliteDiagnosticHint = "hint",
+  RenderMarkdownInfo = "info",
+  RenderMarkdownHint = "hint",
+  RenderMarkdownLink = "function",
+  RenderMarkdownBullet = "special",
+  MiniIconsAzure = "blue",
+  MiniIconsBlue = "blue",
+  MiniIconsCyan = "aqua",
+  MiniIconsOrange = "orange",
+  MiniIconsPurple = "purple",
+  MiniIconsRed = "red",
+  LazyGitSearchingBorder = "focus",
+  LazyGitCherryPickedFg = "branch",
+  TelescopeMatching = "focus",
+  FzfLuaFzfMatch = "focus",
+  NeoTreeDirectoryName = "directory",
+  NeoTreeDirectoryIcon = "directory",
+  NvimTreeFolderName = "directory",
+  OilDir = "directory",
+  NeoTreeFileName = "fg",
+  NvimTreeNormal = "fg",
+  OilFile = "fg",
+  OilHidden = "fg_dim",
+  NeoTreeSymbolicLinkTarget = "symlink",
+  OilLink = "symlink",
+  OilFileExecutable = "executable",
+  Added = "added_fg",
+  Removed = "removed_fg",
+  ["@diff.plus"] = "added_fg",
+  ["@diff.minus"] = "removed_fg",
+  GitSignsAdd = "added_fg",
+  GitSignsDelete = "removed_fg",
+  DiffviewFilePanelInsertions = "added_fg",
+  DiffviewFilePanelDeletions = "removed_fg",
+  DiffviewStatusAdded = "added_fg",
+  DiffviewStatusCopied = "added_fg",
+  DiffviewStatusDeleted = "removed_fg",
+  SatelliteGitSignsAdd = "added_fg",
+  SatelliteGitSignsDelete = "removed_fg",
 }
-for group, role in pairs(roles) do hl[group] = {fg=c[role]} end
-hl.DiffDelete = {fg=c.removed_fg, bg=c.removed_bg}
-hl.GitSignsDeleteVirtLn = {fg=c.removed_fg, bg=c.removed_bg}
-hl.SnacksDiffAddLineNr = {fg=c.added_fg, bg=c.added_bg}
-hl.SnacksDiffDeleteLineNr = {fg=c.removed_fg, bg=c.removed_bg}
-hl.Cursor = {fg=c.bg,bg=c.cursor}
-for _, group in ipairs({"@module", "@module.builtin"}) do hl[group]={fg=c.module,italic=true} end
-hl["@function.builtin"]={fg=c["function"],italic=true}
-for _, group in ipairs({"@variable.builtin", "@variable.parameter", "@variable.parameter.builtin"}) do
- hl[group]={fg=c.special,italic=true}
+for group, role in pairs(roles) do
+  hl[group] = { fg = c[role] }
 end
-hl["@constructor"]={fg=c.special}
-hl["@tag.builtin"]={fg=c.keyword,italic=true}
-hl["@tag.attribute"]={fg=c.type,italic=true}
-hl["@comment.note"]={fg=c.bg,bg=c.hint}
-hl["@lsp.typemod.variable.readonly"]={link="@constant"}
-hl["@lsp.typemod.class.defaultLibrary"]={link="@type.builtin"}
-for _, group in ipairs({"@string.special.path", "@string.special.url", "@markup.link.url", "qfFileName", "DapUISource", "DapUIBreakpointsPath", "LazyUrl", "GrugFarResultsPath"}) do
- hl[group]={fg=c.path,underline=group:find("url") ~= nil}
+hl.DiffDelete = { fg = c.removed_fg, bg = c.removed_bg }
+hl.GitSignsDeleteVirtLn = { fg = c.removed_fg, bg = c.removed_bg }
+hl.SnacksDiffAddLineNr = { fg = c.added_fg, bg = c.added_bg }
+hl.SnacksDiffDeleteLineNr = { fg = c.removed_fg, bg = c.removed_bg }
+hl.Cursor = { fg = c.bg, bg = c.cursor }
+for _, group in ipairs({ "@module", "@module.builtin" }) do
+  hl[group] = { fg = c.module, italic = true }
 end
-for _, group in ipairs({"TelescopeSelection", "FzfLuaCursorLine"}) do hl[group]={bg=c.bg2} end
-for _, group in ipairs({"TelescopeBorder", "FzfLuaBorder"}) do hl[group]={fg=c.bg3,bg=c.bg1} end
-for _, group in ipairs({"TelescopePromptPrefix", "FzfLuaFzfPrompt"}) do hl[group]={fg=c.focus} end
-for _, group in ipairs({"TelescopeTitle", "FzfLuaTitle"}) do hl[group]={fg=c.bg,bg=c.focus} end
-for _, kind in ipairs({"Function","Method"}) do
- hl["BlinkCmpKind"..kind]={fg=c["function"]}; hl["CmpItemKind"..kind]={fg=c["function"]}
+hl["@function.builtin"] = { fg = c["function"], italic = true }
+for _, group in ipairs({ "@variable.builtin", "@variable.parameter", "@variable.parameter.builtin" }) do
+  hl[group] = { fg = c.special, italic = true }
 end
-for _, kind in ipairs({"Field","Property"}) do
- hl["BlinkCmpKind"..kind]={fg=c.property}; hl["CmpItemKind"..kind]={fg=c.property}
+hl["@constructor"] = { fg = c.special }
+hl["@tag.builtin"] = { fg = c.keyword, italic = true }
+hl["@tag.attribute"] = { fg = c.type, italic = true }
+hl["@comment.note"] = { fg = c.bg, bg = c.hint }
+hl["@lsp.typemod.variable.readonly"] = { link = "@constant" }
+hl["@lsp.typemod.class.defaultLibrary"] = { link = "@type.builtin" }
+for _, group in ipairs({
+  "@string.special.path",
+  "@string.special.url",
+  "@markup.link.url",
+  "qfFileName",
+  "DapUISource",
+  "DapUIBreakpointsPath",
+  "LazyUrl",
+  "GrugFarResultsPath",
+}) do
+  hl[group] = { fg = c.path, underline = group:find("url") ~= nil }
 end
-for _, kind in ipairs({"Enum","Class","Struct","Interface"}) do
- hl["BlinkCmpKind"..kind]={fg=c.type}; hl["CmpItemKind"..kind]={fg=c.type}
+for _, group in ipairs({ "TelescopeSelection", "FzfLuaCursorLine" }) do
+  hl[group] = { bg = c.bg2 }
 end
-hl.BlinkCmpKindConstructor={fg=c.special}; hl.CmpItemKindConstructor={fg=c.special}
-for _, group in ipairs({"BlinkCmpKindOperator", "CmpItemKindOperator"}) do hl[group]={fg=c.fg_sub} end
-for _, group in ipairs({"BlinkCmpKindFolder", "CmpItemKindFolder"}) do hl[group]={fg=c.directory} end
-hl.SnacksPickerLink={fg=c.symlink}
-hl.LazyGitCherryPickedBg={fg=c.bg2}
-for i=1,6 do hl["@markup.heading."..i]={fg=c.type,bold=true} end
-hl["@markup.heading"]={fg=c.type,bold=true}
+for _, group in ipairs({ "TelescopeBorder", "FzfLuaBorder" }) do
+  hl[group] = { fg = c.bg3, bg = c.bg1 }
+end
+for _, group in ipairs({ "TelescopePromptPrefix", "FzfLuaFzfPrompt" }) do
+  hl[group] = { fg = c.focus }
+end
+for _, group in ipairs({ "TelescopeTitle", "FzfLuaTitle" }) do
+  hl[group] = { fg = c.bg, bg = c.focus }
+end
+for _, kind in ipairs({ "Function", "Method" }) do
+  hl["BlinkCmpKind" .. kind] = { fg = c["function"] }
+  hl["CmpItemKind" .. kind] = { fg = c["function"] }
+end
+for _, kind in ipairs({ "Field", "Property" }) do
+  hl["BlinkCmpKind" .. kind] = { fg = c.property }
+  hl["CmpItemKind" .. kind] = { fg = c.property }
+end
+for _, kind in ipairs({ "Enum", "Class", "Struct", "Interface" }) do
+  hl["BlinkCmpKind" .. kind] = { fg = c.type }
+  hl["CmpItemKind" .. kind] = { fg = c.type }
+end
+hl.BlinkCmpKindConstructor = { fg = c.special }
+hl.CmpItemKindConstructor = { fg = c.special }
+for _, group in ipairs({ "BlinkCmpKindOperator", "CmpItemKindOperator" }) do
+  hl[group] = { fg = c.fg_sub }
+end
+for _, group in ipairs({ "BlinkCmpKindFolder", "CmpItemKindFolder" }) do
+  hl[group] = { fg = c.directory }
+end
+hl.SnacksPickerLink = { fg = c.symlink }
+hl.LazyGitCherryPickedBg = { fg = c.bg2 }
+for i = 1, 6 do
+  hl["@markup.heading." .. i] = { fg = c.type, bold = true }
+end
+hl["@markup.heading"] = { fg = c.type, bold = true }
 -- Neutral surfaces: full accent fills only for explicit badges/search/TODO/labels.
-for _, group in ipairs({"LazyButtonActive", "MasonHighlightBlock", "MasonHighlightBlockBold"}) do
- hl[group]={fg=c.focus,bg=c.bg2}
+for _, group in ipairs({ "LazyButtonActive", "MasonHighlightBlock", "MasonHighlightBlockBold" }) do
+  hl[group] = { fg = c.focus, bg = c.bg2 }
 end
-hl.MasonHeaderSecondary={fg=c.keyword,bg=c.bg2,bold=true}
+hl.MasonHeaderSecondary = { fg = c.keyword, bg = c.bg2, bold = true }
 -- Line-length strip (lua/linestrip) and its scrollbar marks.
-hl.LineStripFaint={bg=c.strip_faint}
-hl.LineStripNeutral={bg=c.strip_neutral}
-hl.LineStripNear={bg=c.strip_near}
-hl.LineStripOver={bg=c.strip_over}
-hl.SatelliteLineLength={fg=c.strip_mark}
+hl.LineStripFaint = { bg = c.strip_faint }
+hl.LineStripNeutral = { bg = c.strip_neutral }
+hl.LineStripNear = { bg = c.strip_near }
+hl.SatelliteLineLength = { fg = c.strip_mark }
 -- Clojure: keep all 7 roles distinct and balanced:
 --   :keywords    = orange (c.special, matching global @string.special.symbol)
 --   core macros  = red (c.keyword, matching control flow/declarations)
 --   core fns     = upright aqua (c["function"])
 --   namespaces   = italic blue (c.module)
 --   Java classes = yellow (c.type via @lsp.type.class)
-hl["@string.special.symbol.clojure"]={fg=c.special}
-hl["@function.macro.clojure"]={fg=c.keyword}
-hl["@function.builtin.clojure"]={fg=c["function"]}
+hl["@string.special.symbol.clojure"] = { fg = c.special }
+hl["@function.macro.clojure"] = { fg = c.keyword }
+hl["@function.builtin.clojure"] = { fg = c["function"] }
 -- clojure-lsp semantic tokens:
 --   keyword = :keyword name (without `:`); match @string.special.symbol.clojure
 --   macro   = def/defn/let/when/if/loop/...; set fg only so Treesitter italic
 --             control flow (when/if/cond/loop/for) combines through cleanly
 --   type    = namespace alias (`str` in `str/trim`); Java classes use `class`
 --   event   = `/` separator in qualified symbols (`str/trim`)
-hl["@lsp.type.keyword.clojure"]={fg=c.special}
-hl["@lsp.type.macro.clojure"]={fg=c.keyword}
-hl["@lsp.type.type.clojure"]={fg=c.module,italic=true}
-hl["@lsp.type.event.clojure"]={fg=c.fg_muted}
-for name, val in pairs(hl) do vim.api.nvim_set_hl(0, name, val) end
+hl["@lsp.type.keyword.clojure"] = { fg = c.special }
+hl["@lsp.type.macro.clojure"] = { fg = c.keyword }
+hl["@lsp.type.type.clojure"] = { fg = c.module, italic = true }
+hl["@lsp.type.event.clojure"] = { fg = c.fg_muted }
+for name, val in pairs(hl) do
+  vim.api.nvim_set_hl(0, name, val)
+end

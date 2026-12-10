@@ -1,6 +1,43 @@
--- Base picked with <leader>ghP (shared by all buffers), nil = index.
-local stack_ref ---@type string?
-local stack_pending = false
+-- <leader>ghP: signs, hunks and <leader>ghd in every buffer compare against where this branch left
+-- a picked base (stack parent, origin/HEAD, ...; same picker as <leader>gvp). Press again to go back
+-- to the index.
+local base_ref ---@type string? nil = index
+local pending = false
+
+local function toggle_base(bufnr)
+  if pending then
+    return
+  end
+  local gs = require("gitsigns")
+  local function apply(sha, ref)
+    pending = true
+    gs.change_base(
+      sha,
+      true,
+      vim.schedule_wrap(function(err)
+        pending = false
+        if err then
+          return vim.notify(tostring(err), vim.log.levels.WARN)
+        end
+        base_ref = ref
+        vim.notify(ref and ("Git signs: comparing with " .. ref) or "Git signs: comparing with index")
+      end)
+    )
+  end
+
+  if base_ref then
+    return apply(nil, nil)
+  end
+  local git_base = require("config.git_base")
+  local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(bufnr))
+  git_base.pick(function(ref)
+    local sha, err = git_base.merge_base(ref, dir)
+    if not sha then
+      return vim.notify("Could not find a merge base with " .. ref .. ": " .. (err or ""), vim.log.levels.WARN)
+    end
+    apply(sha, ref)
+  end, dir)
+end
 
 return {
   {
@@ -11,73 +48,9 @@ return {
         if on_attach and on_attach(bufnr) == false then
           return false
         end
-
-        local gs = require("gitsigns")
-        local comparing_origin = false
-        local pending = false
-        vim.keymap.set("n", "<leader>gho", function()
-          if pending then
-            return
-          end
-
-          local base
-          local next_origin = not comparing_origin
-          if next_origin then
-            -- Match the merge-base comparison used by Snacks' <leader>gD.
-            local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(bufnr))
-            local result = vim.system({ "git", "-C", dir, "merge-base", "HEAD", "origin" }, { text = true }):wait()
-            if result.code ~= 0 then
-              vim.notify("Could not find a merge base with origin: " .. vim.trim(result.stderr or ""), vim.log.levels.WARN)
-              return
-            end
-            base = vim.trim(result.stdout)
-          end
-
-          pending = true
-          gs.change_base(base, false, vim.schedule_wrap(function(err)
-            pending = false
-            if err then
-              vim.notify(tostring(err), vim.log.levels.WARN)
-              return
-            end
-            comparing_origin = next_origin
-            vim.notify(comparing_origin and "Git signs: comparing with origin merge base" or "Git signs: comparing with index")
-          end))
-        end, { buffer = bufnr, desc = "Toggle Origin Diff Signs" })
-
-        -- Signs, hunks and <leader>ghd in every buffer compare against where
-        -- this branch left its stack parent (same base as <leader>gvp).
         vim.keymap.set("n", "<leader>ghP", function()
-          if stack_pending then
-            return
-          end
-          local function apply(sha, ref)
-            stack_pending = true
-            gs.change_base(sha, true, vim.schedule_wrap(function(err)
-              stack_pending = false
-              if err then
-                vim.notify(tostring(err), vim.log.levels.WARN)
-                return
-              end
-              stack_ref = ref
-              vim.notify(ref and ("Git signs: comparing with stack parent " .. ref) or "Git signs: comparing with index")
-            end))
-          end
-
-          if stack_ref then
-            return apply(nil, nil)
-          end
-          local git_base = require("config.git_base")
-          local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(bufnr))
-          git_base.pick(function(ref)
-            local sha, err = git_base.merge_base(ref, dir)
-            if not sha then
-              vim.notify("Could not find a merge base with " .. ref .. ": " .. (err or ""), vim.log.levels.WARN)
-              return
-            end
-            apply(sha, ref)
-          end, dir)
-        end, { buffer = bufnr, desc = "Toggle Stack Parent Diff Signs" })
+          toggle_base(bufnr)
+        end, { buffer = bufnr, desc = "Toggle Diff Base (stack parent/origin)" })
       end
     end,
   },

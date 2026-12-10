@@ -22,9 +22,7 @@ return {
         "dapui_watches",
         "dap-repl",
       },
-      -- NOTE: the README documents a `width` option, but nothing in the plugin
-      -- source ever reads it, so it is omitted here rather than kept as a
-      -- config option that silently does nothing.
+      -- (satellite's README documents a `width` option, but the plugin never reads it.)
       handlers = {
         cursor = { enable = true },
         search = { enable = true },
@@ -75,24 +73,17 @@ return {
       -- Custom handlers must be registered before the first render, which setup() may trigger.
       require("linestrip.satellite")
       require("satellite").setup(opts)
-    end,
 
-    -- satellite only links SatelliteGitSigns* -> GitSigns* (and
-    -- SatelliteDiagnostic* -> Diagnostic*) with `default = true`, which is too
-    -- dim at `winblend = 50`; the explicit colors live in
-    -- colors/groove.lua (the colorscheme).
-    -- satellite ships only :SatelliteEnable / :SatelliteDisable / :SatelliteRefresh
-    -- (no toggle command), so track the state ourselves.
-    keys = {
-      {
-        "<leader>uS",
-        function()
-          vim.g.satellite_disabled = not vim.g.satellite_disabled
-          vim.cmd(vim.g.satellite_disabled and "SatelliteDisable" or "SatelliteEnable")
-          vim.notify("Scrollbar " .. (vim.g.satellite_disabled and "disabled" or "enabled"))
+      -- Colours (brighter than satellite's defaults at winblend 50) live in colors/groove.lua.
+      Snacks.toggle({
+        name = "Scrollbar",
+        get = function()
+          return require("satellite.view").enabled()
         end,
-        desc = "Toggle Scrollbar (satellite)",
-      },
-    },
+        set = function(state)
+          vim.cmd(state and "SatelliteEnable" or "SatelliteDisable")
+        end,
+      }):map("<leader>uM")
+    end,
   },
 }

@@ -6,11 +6,10 @@
 -- `limit + 1` (including inline or EOL virtual text) are left untouched so the strip never draws
 -- on top of characters. Purely visual: no textwidth, no wrapping, no warnings.
 --
--- Colours come from four highlight groups, interpolated into `steps` shades:
+-- Colours come from three highlight groups, interpolated into `steps` shades:
 --   LineStripFaint   ratio 0    (empty and short lines; always visible)
 --   LineStripNeutral ratio 0.5  (half the limit)
 --   LineStripNear    ratio 1    (at the limit)
---   LineStripOver    lines past the limit
 -- The colorscheme may define them (groove does); otherwise defaults are derived from Normal and
 -- Special. Shades are mixed in OKLab, so equal steps look equally different (no muddy midpoints).
 -- Lines past the limit also get a SatelliteLineLength mark in the scrollbar (linestrip.satellite).
@@ -93,7 +92,6 @@ local function define_defaults()
     LineStripFaint = { bg = mix(bg, fg, 0.025) },
     LineStripNeutral = { bg = mix(bg, fg, 0.07) },
     LineStripNear = { bg = mix(bg, accent, 0.16) },
-    LineStripOver = { bg = mix(bg, accent, 0.26) },
     SatelliteLineLength = { fg = accent },
   }
   for name, spec in pairs(defaults) do

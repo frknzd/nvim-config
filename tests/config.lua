@@ -79,14 +79,42 @@ local ok, err = xpcall(function()
 
   local blink = plugin.values(config.plugins["blink.cmp"], "opts", false)
   assert(blink.snippets.preset == "default", "Keep native snippets")
-  assert(not config.plugins["haskell-snippets.nvim"], "Disable unused LuaSnip snippets")
   assert(not config.plugins.LuaSnip, "Do not install an unused snippet engine")
   assert(opts.servers.jsonls.settings.json.validate.enable, "Keep JSON extra settings")
+
+  local function tailwind_root(path)
+    local buf = vim.api.nvim_create_buf(false, false)
+    vim.api.nvim_buf_set_name(buf, path)
+    local result
+    opts.servers.tailwindcss.root_dir(buf, function(dir)
+      result = dir
+    end)
+    vim.api.nvim_buf_delete(buf, { force = true })
+    return result
+  end
+  vim.fn.mkdir(temporary .. "/plain/.git", "p")
+  assert(tailwind_root(file("plain/src/core.clj")) == nil, "No Tailwind server in repos without Tailwind")
+  file("tw3/tailwind.config.js")
+  assert(tailwind_root(file("tw3/src/app/core.cljs")) == temporary .. "/tw3", "Tailwind config is a root")
+  vim.fn.mkdir(temporary .. "/tw4", "p")
+  vim.fn.writefile({ '{"devDependencies": {"tailwindcss": "^4"}}' }, temporary .. "/tw4/package.json")
+  assert(tailwind_root(file("tw4/src/index.html")) == temporary .. "/tw4", "package.json with tailwindcss is a root")
+
+  for _, name in ipairs({ "conjure", "nvim-paredit" }) do
+    local spec = config.plugins[name]
+    local handlers = spec._.handlers or {}
+    assert(
+      vim.tbl_isempty(handlers.event or {}) and vim.deep_equal(vim.tbl_keys(handlers.ft or {}), { "clojure" }),
+      name .. " loads only for Clojure"
+    )
+  end
+  assert(config.plugins["baleia.nvim"].lazy, "baleia is not loaded at startup")
+  assert(not config.plugins.conjure._.loaded, "Conjure is not loaded without a Clojure buffer")
 end, debug.traceback)
 
 vim.fn.delete(temporary, "rf")
 if not ok then
-  vim.api.nvim_err_writeln(err)
+  io.stderr:write(err .. "\n")
   vim.cmd("cquit 1")
 end
 print("PASS config regression checks")

@@ -60,8 +60,24 @@ local p = {
   ["strip_faint"] = "#2c2c2b",
   ["strip_neutral"] = "#343331",
   ["strip_near"] = "#473930",
-  ["strip_over"] = "#5b4334",
   ["strip_mark"] = "#ff9645",
 }
-p.ansi = {"#282828", "#fe6652", "#adb20f", "#f7c445", "#73adcc", "#d492c1", "#89dcb3", "#a89984", "#928374", "#ff806c", "#bfc547", "#ffd96b", "#8abfdc", "#e5a7d3", "#a2eec8", "#ebdbb2"}
+p.ansi = {
+  "#282828",
+  "#fe6652",
+  "#adb20f",
+  "#f7c445",
+  "#73adcc",
+  "#d492c1",
+  "#89dcb3",
+  "#a89984",
+  "#928374",
+  "#ff806c",
+  "#bfc547",
+  "#ffd96b",
+  "#8abfdc",
+  "#e5a7d3",
+  "#a2eec8",
+  "#ebdbb2",
+}
 return p

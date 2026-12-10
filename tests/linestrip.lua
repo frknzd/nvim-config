@@ -34,7 +34,6 @@ local ok, err = xpcall(function()
   assert(bg(linestrip.group_for(0.5)) == hex(c.strip_neutral), "Half the limit is neutral")
   assert(bg(linestrip.group_for(1)) == hex(c.strip_near), "The limit gets the near colour")
   assert(bg(linestrip.group_for(2)) == hex(c.strip_near), "Ratios are clamped")
-  assert(bg("LineStripOver") == hex(c.strip_over))
 
   -- OKLab mixing: the ends are exact and the shades never get darker as the ratio rises.
   assert(linestrip.mix(0x282828, 0xff9645, 0) == 0x282828)
@@ -48,7 +47,6 @@ local ok, err = xpcall(function()
     assert(l >= previous, "The gradient brightens monotonically")
     previous = l
   end
-  assert(luma(bg("LineStripOver")) > previous, "Over the limit is the brightest shade")
 
   -- Long rows: only lines wider than 100 cells, tabs included.
   local buf = vim.api.nvim_create_buf(true, false)
@@ -115,7 +113,7 @@ local ok, err = xpcall(function()
   assert(vim.fn.nr2char(vim.fn.screenchar(r1, c0 + 101)) == "Z", "Long line character must remain intact")
   assert(
     vim.fn.screenattr(r1, c0 + 101) == vim.fn.screenattr(r1, c0 + 100),
-    "Long line must not get LineStripOver drawn on top of text"
+    "Long line must not get the strip drawn on top of text"
   )
   local row2 = {}
   for col = 91, 106 do

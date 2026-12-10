@@ -34,6 +34,15 @@ local ok, err = xpcall(function()
   )
   assert(root(file("personal/loose/core.clj")) == nil, "Loose files must not inherit personal LSP config")
 
+  local called = false
+  local log = vim.api.nvim_create_buf(false, false) -- buftype is still "" when FileType fires
+  vim.api.nvim_buf_set_name(log, temporary .. "/personal/project/conjure-log-1.cljc")
+  root_dir(log, function()
+    called = true
+  end)
+  vim.api.nvim_buf_delete(log, { force = true })
+  assert(not called, "Non-file buffers (Conjure log) must not start clojure-lsp")
+
   vim.fn.mkdir(temporary .. "/repo/.git", "p")
   file("repo/.lsp/config.edn")
   file("repo/module/.lsp/config.edn")

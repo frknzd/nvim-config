@@ -181,7 +181,14 @@ end
 -- that file: sibling modules are then seen through their `checkouts` symlinks
 -- and jars, and definitions land on a stale copy of the file.
 local function clojure_root(bufnr, on_dir)
+  -- Conjure's log (`<cwd>/conjure-log-<pid>.cljc`) is not a source file.
+  -- Outside a project it would spawn a rootless clojure-lsp in nvim's cwd;
+  -- inside one it adds a phantom file to the real server. Conjure sets
+  -- buftype=nofile only after FileType fires, so match the name too.
   local path = vim.api.nvim_buf_get_name(bufnr)
+  if vim.bo[bufnr].buftype ~= "" or vim.fs.basename(path):match("^conjure%-log%-") then
+    return
+  end
   path = path ~= "" and path or (vim.uv.cwd() or "")
 
   -- Bound the search by the repository, or the nearest project for non-Git

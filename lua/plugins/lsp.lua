@@ -255,13 +255,6 @@ return {
             return vim.lsp.rpc.start({ cmd, "--stdio" }, dispatchers, { cwd = root })
           end,
         },
-        zls = {
-          settings = {
-            zls = {
-              semantic_tokens = "full",
-            },
-          },
-        },
       },
     },
   },

@@ -28,7 +28,7 @@ tests/*.lua               -> headless regression tests (see below)
 ## LazyVim extras enabled
 
 DAP core, plus language support for **Clojure, Java, JSON, Markdown, Python, Rust, Tailwind,
-TOML, TypeScript (vtsls), Zig**. Prolog is configured by hand (`prolog.lua`, see below). Toggle with `:LazyExtras`.
+TOML, TypeScript (vtsls)**. Prolog is configured by hand (`prolog.lua`, see below). Toggle with `:LazyExtras`.
 
 ## General changes
 
@@ -77,7 +77,7 @@ to go back to the index.
 - Compact, bordered menu with docs auto-shown after 250 ms; no ghost text.
 - Signature help dims inactive parameters so the current one stands out.
 - Links in LSP hover docs (`file://…#L12`) open in a normal editor window at that line.
-- Extra server: `zls` (Zig, semantic tokens on). The JSON extra already configures `jsonls`.
+- The JSON extra already configures `jsonls`.
 - `tailwindcss` only starts in projects with a `tailwind.config.*`/`postcss.config.*` or a
   `package.json` that lists `tailwindcss` (lspconfig would start it in any git repo), and runs from
   that directory so relative `content` paths resolve.

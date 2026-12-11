@@ -110,6 +110,40 @@ local ok, err = xpcall(function()
   end
   assert(config.plugins["baleia.nvim"].lazy, "baleia is not loaded at startup")
   assert(not config.plugins.conjure._.loaded, "Conjure is not loaded without a Clojure buffer")
+
+  if vim.fn.executable("lazygit") == 1 then
+    vim.o.columns = 160
+    vim.o.lines = 45
+    local lg = require("config.lazygit")
+    local git_root = LazyVim.root.git()
+    lg.prewarm(git_root)
+    local ready = vim.wait(3000, function()
+      for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.bo[b].filetype == "snacks_terminal" then
+          local txt = table.concat(vim.api.nvim_buf_get_lines(b, 0, 3, false), ""):gsub("%s+", "")
+          if txt:find("Status") then
+            return true
+          end
+        end
+      end
+      return false
+    end, 10)
+    assert(ready, "lazygit prewarm should render in a hidden buffer before opening")
+
+    local win = lg.open({ cwd = git_root })
+    assert(win and win:valid(), "lazygit open should show the pre-warmed window")
+    local first_line = vim.api.nvim_buf_get_lines(win.buf, 0, 1, false)[1] or ""
+    assert(first_line:find("Status"), "pre-warmed lazygit should be rendered on frame 1")
+
+    vim.api.nvim_chan_send(vim.bo[win.buf].channel, "q")
+    assert(
+      vim.wait(2000, function()
+        return not win:valid()
+      end, 10),
+      "pressing q should close the lazygit float"
+    )
+    lg.dispose()
+  end
 end, debug.traceback)
 
 vim.fn.delete(temporary, "rf")

@@ -79,7 +79,24 @@ end
 return {
   {
     "folke/snacks.nvim",
+    init = function()
+      require("config.lazygit").setup()
+    end,
     keys = {
+      {
+        "<leader>gg",
+        function()
+          require("config.lazygit").open({ cwd = LazyVim.root.git() })
+        end,
+        desc = "Lazygit (Root Dir)",
+      },
+      {
+        "<leader>gG",
+        function()
+          require("config.lazygit").open()
+        end,
+        desc = "Lazygit (cwd)",
+      },
       -- Fuzzy-match every non-blank line in the project (like fzf over `rg`).
       {
         "<leader>sz",

@@ -20,7 +20,6 @@ lua/config/git_base.lua   -> shared "stack base" picker for diffview/gitsigns
 lua/plugins/*.lua         -> one file per plugin / topic
 lua/groove/, colors/, lua/lualine/themes/ -> Groove colorscheme
 lua/linestrip/            -> line-length strip (+ satellite handler)
-prolog/lsp_live.pl        -> sidecar for the Prolog LSP (analyse unsaved buffers)
 after/queries/            -> treesitter query extensions
 tests/*.lua               -> headless regression tests (see below)
 ```
@@ -28,7 +27,7 @@ tests/*.lua               -> headless regression tests (see below)
 ## LazyVim extras enabled
 
 DAP core, plus language support for **Clojure, Java, JSON, Markdown, Python, Rust, Tailwind,
-TOML, TypeScript (vtsls)**. Prolog is configured by hand (`prolog.lua`, see below). Toggle with `:LazyExtras`.
+TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 
 ## General changes
 
@@ -101,13 +100,6 @@ Most custom work lives here.
 - **Structural editing**: parinfer is **off**. Classic `paredit` handles insert mode only
   (auto-closing/balanced `()[]{}""`, protected backspace/delete). `nvim-paredit` (from the
   LazyVim Clojure extra) still provides slurp/barf etc. in normal mode.
-
-## Prolog (`prolog.lua`)
-
-- `.pl` files are Prolog (not Perl). Treesitter parser built from
-  [tree-sitter-prolog](https://codeberg.org/foxy/tree-sitter-prolog).
-- `prolog_ls` runs SWI-Prolog's `lsp_server` (requires `swipl` with the `lsp_server` pack) plus
-  `prolog/lsp_live.pl`, so symbols and diagnostics follow the unsaved buffer instead of the file on disk.
 
 ## Tests
 

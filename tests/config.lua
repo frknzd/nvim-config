@@ -114,26 +114,21 @@ local ok, err = xpcall(function()
   if vim.fn.executable("lazygit") == 1 then
     vim.o.columns = 160
     vim.o.lines = 45
-    local lg = require("config.lazygit")
     local git_root = LazyVim.root.git()
-    lg.prewarm(git_root)
+    local win = Snacks.lazygit({ cwd = git_root })
+    assert(win and win:valid(), "lazygit should open in a float")
     local ready = vim.wait(3000, function()
-      for _, b in ipairs(vim.api.nvim_list_bufs()) do
-        if vim.bo[b].filetype == "snacks_terminal" then
-          local txt = table.concat(vim.api.nvim_buf_get_lines(b, 0, 3, false), ""):gsub("%s+", "")
-          if txt:find("Status") then
-            return true
-          end
-        end
-      end
-      return false
+      local txt = table.concat(vim.api.nvim_buf_get_lines(win.buf, 0, 3, false), ""):gsub("%s+", "")
+      return txt:find("Status") ~= nil
     end, 10)
-    assert(ready, "lazygit prewarm should render in a hidden buffer before opening")
+    assert(ready, "lazygit should render inside the float")
 
-    local win = lg.open({ cwd = git_root })
-    assert(win and win:valid(), "lazygit open should show the pre-warmed window")
-    local first_line = vim.api.nvim_buf_get_lines(win.buf, 0, 1, false)[1] or ""
-    assert(first_line:find("Status"), "pre-warmed lazygit should be rendered on frame 1")
+    win:hide()
+    assert(not win:valid() and win:buf_valid(), "hiding lazygit should keep the buffer alive")
+
+    local reopened = Snacks.lazygit({ cwd = git_root })
+    assert(reopened == win and reopened:valid(), "reopening lazygit should reuse the hidden float")
+    assert(vim.b[win.buf].lazygit_opened, "lazygit_opened flag should be set")
 
     vim.api.nvim_chan_send(vim.bo[win.buf].channel, "q")
     assert(
@@ -142,7 +137,6 @@ local ok, err = xpcall(function()
       end, 10),
       "pressing q should close the lazygit float"
     )
-    lg.dispose()
   end
 end, debug.traceback)
 

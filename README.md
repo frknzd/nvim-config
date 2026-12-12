@@ -42,6 +42,7 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | Diffview | `diffview.lua` | Git diff/history UI under `<leader>gv` (see below). |
 | Explorer: collapse single dirs | `snacks.lua` | In the file explorer, `l` on a folder expands chains like `src/main/java/com/foo` in one go. |
 | Fuzzy grep | `snacks.lua` | `<leader>sz` (root) / `<leader>sZ` (cwd): loads every non-blank line and fuzzy-filters it fzf-style, e.g. `fitpklist` → `fit_picker_list`. Like all pickers, it's smart-case: all-lowercase queries ignore case, any uppercase makes it case-sensitive. |
+| Lazygit hide/toggle | `snacks.lua` | `<C-q>` hides the lazygit float instead of quitting, so reopening `<leader>gg` is instant (and refreshes git status); `q` still quits. |
 | which-key everywhere | `which-key.lua` | Hints also in insert/terminal/cmdline modes. Scroll the popup with `<PageUp>/<PageDown>`. |
 | Native snippets only | `snippets.lua` | No friendly-snippets; Blink uses Neovim's native snippet engine. |
 | Reload changed files | `hotreload.lua` | Visible buffers reload when their file changes on disk. |
@@ -90,7 +91,6 @@ Most custom work lives here.
 - **Completion fixes** (`config/clojure_completion.lua`): removes duplicates, hides CLJS-only
   symbols in `.clj` files, shows the namespace next to each item, and after 3+ chars suggests
   public vars from **not-yet-required namespaces** — accepting one adds the `:require` for you.
-- Semantic tokens from clojure-lsp are disabled (treesitter does highlighting).
 - **Conjure, two REPLs at once** (`config/conjure.lua`): `.clj`/`.cljc`/`.edn` buffers talk to the JVM nREPL
   (`.nrepl-port`), `.cljs` buffers talk to shadow-cljs (`.shadow-cljs/nrepl.port`). Switching
   buffers switches REPL automatically. Conjure will **not** auto-start a babashka REPL — start

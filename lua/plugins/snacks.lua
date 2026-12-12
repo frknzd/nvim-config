@@ -79,24 +79,7 @@ end
 return {
   {
     "folke/snacks.nvim",
-    init = function()
-      require("config.lazygit").setup()
-    end,
     keys = {
-      {
-        "<leader>gg",
-        function()
-          require("config.lazygit").open({ cwd = LazyVim.root.git() })
-        end,
-        desc = "Lazygit (Root Dir)",
-      },
-      {
-        "<leader>gG",
-        function()
-          require("config.lazygit").open()
-        end,
-        desc = "Lazygit (cwd)",
-      },
       -- Fuzzy-match every non-blank line in the project (like fzf over `rg`).
       {
         "<leader>sz",
@@ -118,7 +101,27 @@ return {
       -- highlight groups; the LazyGit* ones are defined in
       -- colors/groove.lua. Explicit roles keep git UI independent of syntax.
       lazygit = {
-        win = { width = 0, height = 0.99 },
+        win = {
+          width = 0,
+          height = 0.99,
+          -- Hide instead of quitting so reopening <leader>gg is instant; `q` still quits.
+          keys = {
+            hide = { "<C-q>", "hide", mode = "t", desc = "Hide Lazygit" },
+          },
+          on_win = function(self)
+            if vim.b[self.buf].lazygit_opened then
+              local chan = vim.bo[self.buf].channel
+              if chan and chan > 0 then
+                pcall(vim.api.nvim_chan_send, chan, "R")
+              end
+            else
+              vim.b[self.buf].lazygit_opened = true
+            end
+          end,
+          on_close = function()
+            vim.cmd.checktime()
+          end,
+        },
         -- stylua: ignore
         theme = {
           [241]                      = { fg = "LazyGitGrey" },

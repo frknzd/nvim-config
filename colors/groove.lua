@@ -997,6 +997,13 @@ hl.LineStripFaint = { bg = c.strip_faint }
 hl.LineStripNeutral = { bg = c.strip_neutral }
 hl.LineStripNear = { bg = c.strip_near }
 hl.SatelliteLineLength = { fg = c.strip_mark }
+-- Inline diagnostic boxes (lua/diagbox): solid icon cell, tinted message, muted source/code.
+for name, key in pairs({ Error = "error", Warn = "warn", Info = "info", Hint = "hint" }) do
+  local fg = c[({ error = "error", warn = "warning", info = "info", hint = "hint" })[key]]
+  hl["DiagBox" .. name] = { fg = fg, bg = c["diag_" .. key .. "_bg"] }
+  hl["DiagBox" .. name .. "Icon"] = { fg = c.bg, bg = fg, bold = true }
+  hl["DiagBox" .. name .. "Meta"] = { fg = c["diag_" .. key .. "_meta"], bg = c["diag_" .. key .. "_bg"], italic = true }
+end
 -- Clojure: keep all 7 roles distinct and balanced:
 --   :keywords    = orange (c.special, matching global @string.special.symbol)
 --   core macros  = red (c.keyword, matching control flow/declarations)

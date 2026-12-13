@@ -20,6 +20,7 @@ lua/config/git_base.lua   -> shared "stack base" picker for diffview/gitsigns
 lua/plugins/*.lua         -> one file per plugin / topic
 lua/groove/, colors/, lua/lualine/themes/ -> Groove colorscheme
 lua/linestrip/            -> line-length strip (+ satellite handler)
+lua/diagbox/              -> inline diagnostic boxes (vim.diagnostic handler)
 after/queries/            -> treesitter query extensions
 tests/*.lua               -> headless regression tests (see below)
 ```
@@ -37,6 +38,7 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | `backupcopy=yes` | `options.lua` | Writes in place so `tail -f`/file watchers see changes. |
 | Groove theme | `lua/groove/palette.lua`, `colors/groove.lua`, `lua/lualine/themes/groove.lua`, `colorschemes.lua` | Gruvbox base with semantic accents: red keywords, aqua functions, green strings, yellow types, purple constants, blue properties/modules, orange builtins/focus. Covers UI, Treesitter, LSP, diagnostics, git and installed plugins. |
 | tmux navigation | `tmux.lua` | `<C-h/j/k/l>` moves across nvim splits **and** tmux panes. |
+| Inline diagnostic boxes | `diagnostics.lua`, `lua/diagbox/` | Replaces native virtual text. The cursor line shows every diagnostic as a stacked rectangular box (solid icon cell + tinted message, source/code muted) to the right of the code, never covering it; falls back to below the line when it doesn't fit. Other lines show a small icon chip (with a count). Hidden in insert mode. Float is bordered with source and code; line numbers are severity-coloured. Toggle `<leader>uv`. |
 | Scrollbar with markers | `satellite.lua` | IntelliJ-style bar showing git changes, diagnostics, search hits, marks, and lines over 100 chars (orange). Toggle `<leader>uM`. |
 | Line-length strip | `lua/linestrip/`, `linestrip.lua` | Column 101 shades from faint grey to amber as nearby lines approach 100 chars (smoothed over ±4 lines). Lines past the limit are left untouched (they get an orange scrollbar mark instead). Purely visual. Colours: `strip_*` in `lua/groove/palette.lua`. Toggle `<leader>u\|`. |
 | Diffview | `diffview.lua` | Git diff/history UI under `<leader>gv` (see below). |

@@ -46,7 +46,7 @@ local function check()
   local todo = values(config.plugins["todo-comments.nvim"], "opts", false)
   assert(todo.colors.info[1] == c.focus, "TODO badge must resolve to orange, not its dark foreground")
   local diagnostics = values(config.plugins["nvim-lspconfig"], "opts", false).diagnostics
-  assert(diagnostics.underline and diagnostics.signs and diagnostics.virtual_text)
+  assert(diagnostics.underline and diagnostics.signs and diagnostics.diagbox and diagnostics.virtual_text == false)
   print("PASS highlights, ANSI, diagnostics, statusline modes, TODO focus")
   local function captures(lang, lines)
     local b = vim.api.nvim_create_buf(false, true)

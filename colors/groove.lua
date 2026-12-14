@@ -1023,6 +1023,45 @@ hl["@lsp.type.keyword.clojure"] = { fg = c.special }
 hl["@lsp.type.macro.clojure"] = { fg = c.keyword }
 hl["@lsp.type.type.clojure"] = { fg = c.module, italic = true }
 hl["@lsp.type.event.clojure"] = { fg = c.fg_muted }
+-- crates.nvim (Cargo.toml inline versions and popups)
+hl.CratesNvimLoading = { fg = c.fg_dim, italic = true }
+hl.CratesNvimVersion = { fg = c.string }
+hl.CratesNvimPreRelease = { fg = c.type }
+hl.CratesNvimYanked = { fg = c.error }
+hl.CratesNvimNoMatch = { fg = c.error }
+hl.CratesNvimUpgrade = { fg = c.warning }
+hl.CratesNvimError = { fg = c.error }
+hl.CratesNvimPopupTitle = { fg = c.focus, bold = true }
+hl.CratesNvimPopupPillText = { fg = c.bg, bg = c.focus }
+hl.CratesNvimPopupPillBorder = { fg = c.focus }
+hl.CratesNvimPopupDescription = { fg = c.fg }
+hl.CratesNvimPopupLabel = { fg = c.fg_muted }
+hl.CratesNvimPopupValue = { fg = c.fg }
+hl.CratesNvimPopupVersion = { fg = c.string }
+hl.CratesNvimPopupPreRelease = { fg = c.type }
+hl.CratesNvimPopupYanked = { fg = c.error }
+hl.CratesNvimPopupVersionDate = { fg = c.fg_dim }
+hl.CratesNvimPopupFeature = { fg = c.special }
+hl.CratesNvimPopupEnabled = { fg = c.string }
+hl.CratesNvimPopupTransitive = { fg = c.module }
+hl.CratesNvimPopupNormalDependenciesTitle = { fg = c.focus }
+hl.CratesNvimPopupBuildDependenciesTitle = { fg = c.focus }
+hl.CratesNvimPopupDevDependenciesTitle = { fg = c.focus }
+hl.CratesNvimPopupDependency = { fg = c.fg }
+hl.CratesNvimPopupOptional = { fg = c.fg_dim }
+hl.CratesNvimPopupDependencyVersion = { fg = c.string }
+hl.CratesNvimPopupLoading = { fg = c.fg_dim, italic = true }
+hl.CratesNvimPopupUrl = { fg = c.path, underline = true }
+-- RustOwl (ownership/lifetime underlines; group names are the plugin's)
+hl.definitely_live = { sp = c.green, underline = true }
+hl.maybe_initialized = { sp = c.green, undercurl = true }
+hl.imm_borrow = { sp = c.blue, underline = true }
+hl.mut_borrow = { sp = c.purple, underline = true }
+hl.move = { sp = c.orange, underline = true }
+hl.call = { sp = c.yellow, underline = true }
+hl.shared_mut = { sp = c.red, undercurl = true }
+hl.outlive = { sp = c.red, undercurl = true }
+
 for name, val in pairs(hl) do
   vim.api.nvim_set_hl(0, name, val)
 end

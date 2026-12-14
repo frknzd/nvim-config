@@ -111,6 +111,29 @@ local ok, err = xpcall(function()
   assert(config.plugins["baleia.nvim"].lazy, "baleia is not loaded at startup")
   assert(not config.plugins.conjure._.loaded, "Conjure is not loaded without a Clojure buffer")
 
+  local rust = plugin.values(config.plugins.rustaceanvim, "opts", false)
+  assert(
+    rust.server.default_settings["rust-analyzer"].check.command == "clippy",
+    "rust-analyzer must run clippy on save"
+  )
+  assert(rust.tools.float_win_config.border == "rounded", "rustaceanvim floats must use rounded borders")
+  assert(not config.plugins.rustaceanvim._.loaded, "rustaceanvim is not loaded without a Rust buffer")
+  local crates = plugin.values(config.plugins["crates.nvim"], "opts", false)
+  assert(crates.popup.border == "rounded", "crates.nvim popups must use rounded borders")
+  assert(
+    vim.api.nvim_get_hl(0, { name = "CratesNvimVersion", create = false }).fg,
+    "Groove must define crates.nvim highlights"
+  )
+
+  assert(config.plugins.neotest, "test.core extra (neotest) must be enabled")
+  local owl = plugin.values(config.plugins.rustowl, "opts", false)
+  assert(owl.auto_enable == false, "RustOwl hover is enabled globally by our LspAttach hook, not per buffer")
+  assert(owl.client.cmd[1]:find("rustowl$"), "RustOwl must resolve its server binary")
+  assert(vim.fn.maparg("<leader>uo", "n") ~= "", "<leader>uo toggles RustOwl hints")
+  for _, group in ipairs({ "definitely_live", "imm_borrow", "mut_borrow", "move", "outlive" }) do
+    assert(vim.api.nvim_get_hl(0, { name = group, create = false }).sp, "Groove must colour RustOwl group " .. group)
+  end
+
   if vim.fn.executable("lazygit") == 1 then
     vim.o.columns = 160
     vim.o.lines = 45

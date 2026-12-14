@@ -27,7 +27,7 @@ tests/*.lua               -> headless regression tests (see below)
 
 ## LazyVim extras enabled
 
-DAP core, plus language support for **Clojure, Java, JSON, Markdown, Python, Tailwind,
+DAP core, test core (neotest), plus language support for **Clojure, Java, JSON, Markdown, Python, Rust, Tailwind,
 TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 
 ## General changes
@@ -49,6 +49,9 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | Native snippets only | `snippets.lua` | No friendly-snippets; Blink uses Neovim's native snippet engine. |
 | Reload changed files | `hotreload.lua` | Visible buffers reload when their file changes on disk. |
 | Clear breakpoints | `dap.lua` | `<leader>dD` clears all DAP breakpoints. |
+| Rust | `rust.lua`, `colors/groove.lua` | Clippy lints on save (`--no-deps`), rounded floats for `rustaceanvim` and `crates.nvim`, Groove highlights for `crates.nvim`, and extra buffer-local Rust keys (`<leader>cD` render diagnostic, `<leader>cE` explain error, `<leader>cM` expand macro, `<leader>cO` open Cargo.toml, `<leader>cP` parent module, `<leader>cT` runnables) alongside LazyVim's `<leader>cR`/`<leader>dr`. |
+| Rust tests | `lazyvim.json` (`test.core` extra) | neotest with `rustaceanvim`'s adapter: `<leader>tr` nearest, `<leader>tt` file, `<leader>tT` all, `<leader>ts` summary, `<leader>to` output, `<leader>td` debug nearest. |
+| RustOwl | `rust.lua`, `colors/groove.lua`, `~/.rustowl` | Rest the cursor on a variable (500 ms) to underline its lifetime (green; curly = maybe-initialized), immutable borrows (blue), mutable borrows (purple), moves (orange), calls (yellow), and lifetime errors (red curl). Analysis runs on save. Toggle `<leader>uo`. Server binary from the upstream installer in `~/.rustowl` (on `PATH` via `~/.zshenv`). |
 
 ### Diffview keys (`<leader>gv…`)
 

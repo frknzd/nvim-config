@@ -27,7 +27,7 @@ tests/*.lua               -> headless regression tests (see below)
 
 ## LazyVim extras enabled
 
-DAP core, plus language support for **Clojure, Java, JSON, Markdown, Python, Rust, Tailwind,
+DAP core, plus language support for **Clojure, Java, JSON, Markdown, Python, Tailwind,
 TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 
 ## General changes

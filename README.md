@@ -20,10 +20,26 @@ lua/config/git_base.lua   -> shared "stack base" picker for diffview/gitsigns
 lua/plugins/*.lua         -> one file per plugin / topic
 lua/groove/, colors/, lua/lualine/themes/ -> Groove colorscheme
 lua/linestrip/            -> line-length strip (+ satellite handler)
+lua/neon/                 -> per-character typing afterglow (no theme changes)
 lua/diagbox/              -> inline diagnostic boxes (vim.diagnostic handler)
 after/queries/            -> treesitter query extensions
 tests/*.lua               -> headless regression tests (see below)
 ```
+
+## Neon effects
+
+Groove stays unchanged. `lua/plugins/neon.lua` enables a mint flash on each typed
+character, fading over 420 ms into its current syntax/LSP color. Toggle with
+`<leader>uG` or `:NeonToggle`. Special buffers and large edits are excluded; the
+animation is bounded to 96 characters and stops when the last highlight expires.
+Tune `duration` and `color` in the plugin spec.
+
+Kitty draws the soft text glow and full-width white trail. Normal mode shows white text
+on black inside a white border; Insert mode keeps its vertical bar. Configure these
+in `~/.config/kitty/neon.conf` and `shaders/neon.pipeline` (tracked in the
+separate dotfiles repo). Reload Kitty with `Ctrl+Shift+F5`. Tune
+`GLOW_STRENGTH` in the pipeline; comment `include neon.conf` in `kitty.conf` to
+disable the terminal effects. Bloom applies throughout Kitty, including shells.
 
 ## LazyVim extras enabled
 

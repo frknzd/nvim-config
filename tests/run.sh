@@ -17,6 +17,7 @@ for t in config groove linestrip diagbox; do
 done
 run clojure-completion nvim --headless --clean -l tests/clojure-completion.lua
 run structural-editing nvim --headless --clean -l tests/structural-editing.lua
+run neon nvim --headless --clean -l tests/neon.lua
 for t in tests/rdbg/*.lua; do
   [ -f "$t" ] || continue
   [ "$t" = tests/rdbg/helpers.lua ] && continue

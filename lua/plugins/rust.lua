@@ -1,5 +1,35 @@
 -- Rust customizations on top of LazyVim's `lang.rust` extra (rustaceanvim + crates.nvim).
 -- Format-on-save stays off globally (`vim.g.autoformat = false`); format manually with `<leader>cf` (rustfmt).
+
+-- rustaceanvim's default `termopen` executor, but in a right-hand split (like the other panels).
+-- Runs from <leader>cT (runnables) and the crate-level test commands; <Esc> or q closes it.
+local right_term_buf ---@type integer|nil
+local right_executor = {
+  execute_command = function(command, args, cwd, opts)
+    local shell = require("rustaceanvim.shell")
+    local cmds = {}
+    if cwd then
+      cmds[#cmds + 1] = shell.make_cd_command(cwd)
+    end
+    cmds[#cmds + 1] = shell.make_command_from_args(command, args)
+
+    if right_term_buf and vim.api.nvim_buf_is_valid(right_term_buf) then
+      vim.api.nvim_buf_delete(right_term_buf, { force = true })
+    end
+    local buf = vim.api.nvim_create_buf(false, true)
+    right_term_buf = buf
+    vim.api.nvim_open_win(buf, true, {
+      split = "right",
+      win = -1, -- top-level split: full height at the far right
+      width = math.max(60, math.floor(vim.o.columns * 0.38)),
+    })
+    for _, key in ipairs({ "<Esc>", "q" }) do
+      vim.keymap.set("n", key, "<cmd>close<cr>", { buffer = buf, nowait = true })
+    end
+    vim.fn.jobstart(shell.chain_commands(cmds), { term = true, env = opts and opts.env })
+  end,
+}
+
 return {
   {
     "mrcjkb/rustaceanvim",
@@ -9,6 +39,12 @@ return {
           border = "rounded",
         },
       })
+      opts.tools.executor = right_executor
+      opts.tools.crate_test_executor = right_executor
+      -- rustaceanvim only picks neotest if it is already loaded; otherwise it falls back to termopen.
+      if not package.loaded["rustaceanvim.neotest"] then
+        opts.tools.test_executor = right_executor
+      end
 
       opts.server = opts.server or {}
       opts.server.default_settings = vim.tbl_deep_extend("force", opts.server.default_settings or {}, {

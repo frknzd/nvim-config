@@ -1,53 +1,30 @@
--- Instruction docs for assembly buffers, like the hover tooltips on godbolt.org.
--- Looks up the mnemonic on the cursor line through Compiler Explorer's public API
--- (GET https://godbolt.org/api/asm/<arch>/<opcode>) and shows it in a hover float.
--- Answers are cached in memory and in stdpath("cache")/asmdoc.json, so repeat lookups work offline.
+-- Instruction docs for assembly buffers, like the hover tooltips on godbolt.org (K).
+--
+-- Uses Compiler Explorer's own documentation tables (lib/asm-docs/generated/asm-docs-<arch>.ts in
+-- github.com/compiler-explorer/compiler-explorer), downloaded once per architecture from GitHub,
+-- parsed into stdpath("cache")/asmdoc/<arch>.json and refreshed in the background after 30 days.
+-- Lookups are local: no request per instruction and no traffic to godbolt.org at all.
 local M = {}
 
-local API = "https://godbolt.org/api/asm/%s/%s"
-local cache_file = vim.fs.joinpath(vim.fn.stdpath("cache"), "asmdoc.json")
+local SOURCE = "https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/main/lib/asm-docs/generated/asm-docs-%s.ts"
+local MAX_AGE = 30 * 24 * 60 * 60
+local dir = vim.fs.joinpath(vim.fn.stdpath("cache"), "asmdoc")
 
 ---@class asmdoc.Doc
----@field html string
+---@field html? string
 ---@field tooltip? string
 ---@field url? string
 
----@type table<string, asmdoc.Doc|false>|nil key "<arch>/<opcode>"; false = unknown opcode (memory only)
-local cache
-local pending = {} ---@type table<string, boolean>
+---@type table<string, table<string, asmdoc.Doc>> arch -> OPCODE -> doc
+local tables = {}
+---@type table<string, fun(ok: boolean)[]> arch -> callbacks waiting for a download
+local downloading = {}
 
 -- Prefixes that come before the real mnemonic (x86).
 local prefixes = { lock = true, rep = true, repe = true, repz = true, repne = true, repnz = true, notrack = true }
 
-local function load_cache()
-  if cache then
-    return cache
-  end
-  cache = {}
-  local fd = io.open(cache_file, "r")
-  if fd then
-    local ok, data = pcall(vim.json.decode, fd:read("*a"))
-    fd:close()
-    if ok and type(data) == "table" then
-      cache = data
-    end
-  end
-  return cache
-end
-
-local function save_cache()
-  local out = {}
-  for k, v in pairs(cache or {}) do
-    if v then
-      out[k] = v
-    end
-  end
-  vim.fn.mkdir(vim.fs.dirname(cache_file), "p")
-  local fd = io.open(cache_file, "w")
-  if fd then
-    fd:write(vim.json.encode(out))
-    fd:close()
-  end
+local function index_path(arch)
+  return vim.fs.joinpath(dir, arch .. ".json")
 end
 
 --- Compiler Explorer's instruction-set id for this buffer: b:asmdoc_arch, g:asmdoc_arch, else the host CPU.
@@ -66,6 +43,152 @@ function M.arch(buf)
     return "riscv64"
   end
   return "amd64"
+end
+
+--- Parse a generated asm-docs-<arch>.ts: runs of `case "OP":` followed by `return { <json> };`.
+---@param ts string
+---@return table<string, asmdoc.Doc>
+function M.parse_ts(ts)
+  local docs, names, body = {}, {}, nil
+  for line in vim.gsplit(ts, "\n", { plain = true }) do
+    if body then
+      if line:match("^%s*};%s*$") then
+        body[#body + 1] = "}"
+        local ok, doc = pcall(vim.json.decode, table.concat(body, "\n"))
+        if ok and type(doc) == "table" then
+          for _, name in ipairs(names) do
+            docs[name] = { html = doc.html, tooltip = doc.tooltip, url = doc.url }
+          end
+        end
+        names, body = {}, nil
+      else
+        body[#body + 1] = line
+      end
+    else
+      local name = line:match('^%s*case "(.-)":%s*$')
+      if name then
+        names[#names + 1] = name:upper()
+      elseif line:match("^%s*return {%s*$") and #names > 0 then
+        body = { "{" }
+      end
+    end
+  end
+  return docs
+end
+
+local function read_index(arch)
+  local fd = io.open(index_path(arch), "r")
+  if not fd then
+    return nil
+  end
+  local ok, data = pcall(vim.json.decode, fd:read("*a"))
+  fd:close()
+  return ok and type(data) == "table" and next(data) and data or nil
+end
+
+--- Download and index one architecture. Concurrent callers share a single request.
+---@param arch string
+---@param cb? fun(ok: boolean)
+local function download(arch, cb)
+  if downloading[arch] then
+    table.insert(downloading[arch], cb)
+    return
+  end
+  downloading[arch] = { cb }
+  local function done(ok)
+    local cbs = downloading[arch]
+    downloading[arch] = nil
+    for _, f in ipairs(cbs) do
+      f(ok)
+    end
+  end
+  vim.system(
+    { "curl", "-fsSL", "-m", "60", SOURCE:format(arch) },
+    { text = true },
+    vim.schedule_wrap(function(res)
+      if res.code ~= 0 then
+        return done(false)
+      end
+      local docs = M.parse_ts(res.stdout or "")
+      if not next(docs) then
+        return done(false)
+      end
+      tables[arch] = docs
+      vim.fn.mkdir(dir, "p")
+      local fd = io.open(index_path(arch), "w")
+      if fd then
+        fd:write(vim.json.encode(docs))
+        fd:close()
+      end
+      done(true)
+    end)
+  )
+end
+
+--- Table for `arch`: memory, else the cached index (refreshed in the background when stale),
+--- else a download. `cb` gets the table or nil.
+---@param arch string
+---@param cb fun(docs: table<string, asmdoc.Doc>|nil)
+function M.load(arch, cb)
+  if tables[arch] then
+    return cb(tables[arch])
+  end
+  local docs = read_index(arch)
+  if docs then
+    tables[arch] = docs
+    local stat = vim.uv.fs_stat(index_path(arch))
+    if stat and os.time() - stat.mtime.sec > MAX_AGE then
+      download(arch) -- keep using the old table meanwhile
+    end
+    return cb(docs)
+  end
+  download(arch, function(ok)
+    cb(ok and tables[arch] or nil)
+  end)
+end
+
+local arm_conditions = {
+  EQ = "equal", NE = "not equal", CS = "carry set", CC = "carry clear", MI = "negative",
+  PL = "positive or zero", VS = "overflow", VC = "no overflow", HI = "unsigned higher",
+  LS = "unsigned lower or same", GE = "signed greater than or equal", LT = "signed less than",
+  GT = "signed greater than", LE = "signed less than or equal", AL = "always",
+}
+local att_aliases = { CBTW = "CBW", CWTL = "CWDE", CLTQ = "CDQE", CWTD = "CWD", CLTD = "CDQ", CQTO = "CQO", MOVSLQ = "MOVSXD" }
+
+--- Find the doc for `op` the way Compiler Explorer does (lib/asm-docs/{arm,amd64}.ts).
+---@param docs table<string, asmdoc.Doc>
+---@param arch string
+---@param op string
+---@return asmdoc.Doc|nil
+function M.lookup(docs, arch, op)
+  local up = op:upper()
+  if arch == "amd64" then
+    if att_aliases[up] then
+      return docs[att_aliases[up]]
+    elseif up:match("^MOVZ[BW][WLQ]$") then
+      return docs.MOVZX
+    elseif up:match("^MOVS[BW][WLQ]$") then
+      return docs.MOVSX
+    end
+    if docs[up] then
+      return docs[up]
+    end
+    -- AT&T size suffix: movl, addq, movabsq, cvtsi2sdl, ...
+    local base = up:match("^(%u[%u%d]-)ABS[BLQW]?$") or up:match("^(%u[%u%d]-)[BLQW]$")
+    return base and docs[base] or nil
+  end
+  if docs[up] then
+    return docs[up]
+  end
+  if arch == "aarch64" or arch == "arm32" then
+    -- Conditional forms without a page of their own (e.g. ADDEQ on arm32).
+    local base, cond = up:match("^(%u-)(%u%u)$")
+    if base and base ~= "" and arm_conditions[cond] and docs[base] then
+      local d = docs[base]
+      local prefix = "If " .. arm_conditions[cond] .. ": "
+      return { html = prefix .. (d.html or ""), tooltip = prefix .. (d.tooltip or ""), url = d.url }
+    end
+  end
 end
 
 --- The mnemonic on an assembly line, or nil for labels, comments and source lines.
@@ -129,42 +252,6 @@ local function show(op, arch, doc)
   })
 end
 
----@param op string
----@param arch string
----@param cb fun(doc: asmdoc.Doc|nil, err: string|nil)
-function M.fetch(op, arch, cb)
-  local key = arch .. "/" .. op
-  local c = load_cache()
-  if c[key] ~= nil then
-    return cb(c[key] or nil, c[key] == false and ("no documentation for `" .. op .. "` (" .. arch .. ")") or nil)
-  end
-  if pending[key] then
-    return
-  end
-  pending[key] = true
-  vim.system(
-    { "curl", "-sS", "-m", "10", "-H", "Accept: application/json", API:format(arch, op) },
-    { text = true },
-    vim.schedule_wrap(function(res)
-      pending[key] = nil
-      if res.code ~= 0 then
-        return cb(nil, "request failed: " .. vim.trim(res.stderr or ""))
-      end
-      local ok, data = pcall(vim.json.decode, res.stdout)
-      if not ok or type(data) ~= "table" then
-        return cb(nil, "unexpected response from godbolt.org")
-      end
-      if data.error or not (data.html or data.tooltip) then
-        c[key] = false
-        return cb(nil, "no documentation for `" .. op .. "` (" .. arch .. ")")
-      end
-      c[key] = { html = data.html, tooltip = data.tooltip, url = data.url }
-      save_cache()
-      cb(c[key])
-    end)
-  )
-end
-
 --- Show docs for the instruction on the cursor line.
 function M.hover()
   local buf = vim.api.nvim_get_current_buf()
@@ -174,9 +261,17 @@ function M.hover()
     return
   end
   local arch = M.arch(buf)
-  M.fetch(op, arch, function(doc, err)
+  if not tables[arch] and not vim.uv.fs_stat(index_path(arch)) then
+    vim.notify("Downloading " .. arch .. " instruction docs…", vim.log.levels.INFO, { title = "asmdoc" })
+  end
+  M.load(arch, function(docs)
+    if not docs then
+      vim.notify("Could not download " .. arch .. " docs (offline?)", vim.log.levels.WARN, { title = "asmdoc" })
+      return
+    end
+    local doc = M.lookup(docs, arch, op)
     if not doc then
-      vim.notify(err, vim.log.levels.WARN, { title = "asmdoc" })
+      vim.notify("No documentation for `" .. op .. "` (" .. arch .. ")", vim.log.levels.INFO, { title = "asmdoc" })
     elseif vim.api.nvim_get_current_buf() == buf then
       show(op, arch, doc)
     end
@@ -192,6 +287,8 @@ function M.setup(opts)
     pattern = opts.filetypes or { "asm", "dap-disassembly" },
     callback = function(ev)
       vim.keymap.set("n", key, M.hover, { buffer = ev.buf, desc = "Instruction Docs (godbolt)" })
+      -- Warm the table as soon as an asm view opens, so the first K is instant.
+      M.load(M.arch(ev.buf), function() end)
     end,
   })
 end

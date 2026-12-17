@@ -1,0 +1,294 @@
+local api = vim.api
+local Panel = {}
+Panel.__index = Panel
+
+-- Never pass an address through a Lua number (even for the comparison key).
+local function key(address)
+  if type(address) ~= "string" or address == "" then
+    return nil
+  end
+  local hex = address:match("^0[xX](%x+)$") or address:match("^(%x+)$")
+  return hex and hex:lower():gsub("^0+(%x)", "%1") or address
+end
+
+-- Keep exactly two tabs in instruction rows and none in comments (asmdoc).
+local function text(value)
+  return type(value) == "string" and value:gsub("%c", " ") or ""
+end
+
+local function canonical(path, root)
+  if type(path) ~= "string" or path == "" then
+    return nil
+  end
+  if path:sub(1, 1) ~= "/" then
+    if not root then
+      return nil
+    end
+    path = vim.fs.joinpath(root, path)
+  end
+  return vim.uv.fs_realpath(path) or vim.fs.normalize(path, { expand_env = false })
+end
+
+-- Prefer the editor's copy. Read each unopened local file at most once per reply.
+local function source_reader(path)
+  local buf = vim.fn.bufnr(path)
+  if buf >= 0 and api.nvim_buf_is_loaded(buf) and canonical(api.nvim_buf_get_name(buf)) == path then
+    return function(line)
+      return api.nvim_buf_get_lines(buf, line - 1, line, false)[1]
+    end
+  end
+  local stat = vim.uv.fs_stat(path)
+  if stat and stat.type == "file" and stat.size <= 2 * 1024 * 1024 then
+    local ok, lines = pcall(vim.fn.readfile, path)
+    if ok then
+      return function(line)
+        return lines[line]
+      end
+    end
+  end
+  return function() end
+end
+
+local function build(instructions, root)
+  local model = { rows = {}, lines = {}, sources = {}, addresses = {} }
+  local paths, readers, occurrences = {}, {}, {}
+  local path, line, previous
+  for i, inst in ipairs(instructions) do
+    inst = type(inst) == "table" and inst or {}
+    local addr = key(inst.address)
+    local op = vim.trim(text(inst.instruction))
+    if not addr or inst.presentationHint == "invalid" or op == "" or op:sub(1, 1) == "<" then
+      path, line, previous = nil, nil, nil
+      table.insert(model.lines, "; " .. text(inst.address) .. " <unavailable>")
+      table.insert(model.rows, { id = "invalid:" .. i, data = { kind = "invalid" } })
+    else
+      -- A line alone can advance in a known file. A new Source never inherits
+      -- a line from the previous file, even if its path is missing.
+      if inst.location ~= nil then
+        local raw = type(inst.location) == "table" and inst.location.path
+        if raw and not paths[raw] then
+          paths[raw] = canonical(raw, root)
+        end
+        path, line = paths[raw], nil
+      end
+      if inst.line ~= nil then
+        line = type(inst.line) == "number" and inst.line > 0 and inst.line or nil
+      end
+      occurrences[addr] = (occurrences[addr] or 0) + 1
+      local id = addr .. ":" .. occurrences[addr]
+      local location
+      if path and line then
+        location = { path = path, line = line, column = inst.column }
+        model.sources[path] = model.sources[path] or {}
+        local index = model.sources[path]
+        index[line] = index[line] or {}
+        if not previous or previous.path ~= path or previous.line ~= line then
+          readers[path] = readers[path] or source_reader(path)
+          local source = readers[path](line) or "<source unavailable>"
+          table.insert(model.lines, ("; %s:%d  %s"):format(text(vim.fs.basename(path)), line, vim.trim(text(source))))
+          table.insert(model.rows, { id = "source:" .. id, location = location, data = { kind = "source" } })
+        end
+        table.insert(index[line], #model.lines + 1)
+      end
+      previous = location
+      model.addresses[addr] = model.addresses[addr] or #model.lines + 1
+      table.insert(model.lines, (" %s:\t%s\t%s"):format(text(inst.address), vim.trim(text(inst.instructionBytes)), op))
+      table.insert(model.rows, {
+        id = "instruction:" .. id,
+        address = inst.address,
+        location = location,
+        data = { kind = "instruction", symbol = inst.symbol },
+      })
+    end
+  end
+  return model
+end
+
+function Panel:row(line)
+  return self.model.rows[line]
+end
+
+function Panel:lines_for(path, line)
+  local file = self.model.sources[path]
+  return file and file[line] or {}
+end
+
+function Panel:line_for_address(address)
+  return self.model.addresses[key(address)]
+end
+
+function Panel:pc_line()
+  return self.model.pc
+end
+
+function Panel:selected_line()
+  return self.model.selected
+end
+
+local function attached(self)
+  return self.win
+    and api.nvim_win_is_valid(self.win)
+    and api.nvim_win_get_tabpage(self.win) == self.tab
+    and api.nvim_win_get_buf(self.win) == self.buf
+    and self.layout:win(self.id) == self.win
+end
+
+local function cancel(self)
+  self.pending = nil
+  if self.cancel then
+    self.cancel()
+    self.cancel = nil
+  end
+end
+
+function Panel:detach()
+  cancel(self)
+  if self.win and api.nvim_win_is_valid(self.win) and api.nvim_win_get_buf(self.win) == self.buf then
+    self.view = api.nvim_win_call(self.win, vim.fn.winsaveview)
+  end
+  self.win = nil
+end
+
+function Panel:attach(win)
+  if self.disposed or (self.win == win and attached(self)) then
+    return
+  end
+  self:detach()
+  if not self.buf or not api.nvim_buf_is_valid(self.buf) then
+    self.buf = api.nvim_create_buf(false, true)
+    local bo = vim.bo[self.buf]
+    bo.bufhidden, bo.swapfile, bo.modifiable = "hide", false, false
+    bo.filetype = "dap-disassembly"
+    self.completed, self.view, self.model = nil, nil, build({})
+  end
+  self.win, self.tab = win, api.nvim_win_get_tabpage(win)
+  api.nvim_win_set_buf(win, self.buf)
+  if self.view then
+    api.nvim_win_call(win, function()
+      vim.fn.winrestview(self.view)
+    end)
+  end
+end
+
+local function mark(self, line, group, prefix)
+  if line then
+    api.nvim_buf_set_extmark(self.buf, self.ns, line - 1, 0, {
+      line_hl_group = group,
+      virt_text = prefix and { { prefix, group } } or nil,
+      virt_text_pos = "inline",
+    })
+  end
+end
+
+local function display(self, ctx, model, message)
+  self.model = model
+  if message then
+    model.lines = { "; " .. text(message) }
+  end
+  api.nvim_buf_clear_namespace(self.buf, self.ns, 0, -1)
+  vim.bo[self.buf].modifiable = true
+  api.nvim_buf_set_lines(self.buf, 0, -1, false, model.lines)
+  vim.bo[self.buf].modifiable = false
+  for i, row in ipairs(model.rows) do
+    if row.data.kind == "source" then
+      mark(self, i, "RdbgSource")
+    end
+  end
+  model.pc = self:line_for_address(ctx.stopped_frame and ctx.stopped_frame.instructionPointerReference)
+  model.selected = self:line_for_address(ctx.frame and ctx.frame.instructionPointerReference)
+  mark(self, model.pc, "RdbgPC", "->")
+  if model.selected ~= model.pc then
+    mark(self, model.selected, "RdbgSelected", "^")
+  end
+  api.nvim_win_set_cursor(self.win, { model.selected or 1, 0 })
+end
+
+function Panel:render(ctx)
+  if not attached(self) then
+    return
+  end
+  -- Terminal snapshots can outlive the adapter identity.
+  if self.run ~= ctx.session_id and (ctx.session_id or ctx.phase == "idle") then
+    cancel(self)
+    self.run, self.completed = ctx.session_id, nil
+    display(self, ctx, build({}), "Waiting for a paused frame")
+  end
+  if ctx.phase ~= "paused" or not ctx.frame then
+    -- event_stopped can precede stackTrace; keep the previous snapshot.
+    cancel(self)
+    return
+  end
+  local ref = ctx.frame.instructionPointerReference
+  local supported = ctx.capabilities.supportsDisassembleRequest
+  local epoch = {
+    ctx.generation,
+    ctx.session_id,
+    ref,
+    supported,
+    ctx.stopped_frame and ctx.stopped_frame.instructionPointerReference,
+  }
+  if vim.deep_equal(self.pending or self.completed, epoch) then
+    return
+  end
+  cancel(self)
+  if not supported or not key(ref) then
+    self.completed = epoch
+    display(
+      self,
+      ctx,
+      build({}),
+      not supported and "Adapter does not support disassembly" or "No instruction pointer for this frame"
+    )
+    return
+  end
+  self.pending = epoch
+  self.cancel = self.session:request(ctx, "disassemble", {
+    memoryReference = ref,
+    instructionOffset = -32,
+    instructionCount = 64,
+    resolveSymbols = true,
+  }, function(err, body)
+    if self.pending ~= epoch then
+      return
+    end
+    self.pending, self.cancel = nil, nil
+    if not attached(self) then
+      return
+    end
+    self.completed = epoch
+    local instructions = not err and body and body.instructions
+    local model = build(type(instructions) == "table" and instructions or {}, ctx.root)
+    local message
+    if err then
+      message = "Disassembly failed: "
+        .. tostring(type(err) == "table" and err.message or err)
+        .. " (retry on next stop)"
+    elseif #model.lines == 0 then
+      message = "No instructions available"
+    end
+    display(self, ctx, model, message)
+    self.refresh()
+  end)
+end
+
+function Panel:dispose()
+  self:detach()
+  self.disposed = true
+  if self.buf and api.nvim_buf_is_valid(self.buf) then
+    api.nvim_buf_delete(self.buf, { force = true })
+  end
+end
+
+local M = {}
+function M.new(opts)
+  return setmetatable({
+    id = "assembly",
+    session = opts.session,
+    layout = opts.layout,
+    refresh = opts.refresh,
+    ns = api.nvim_create_namespace("rdbg.assembly"),
+    model = build({}),
+  }, Panel)
+end
+
+return M

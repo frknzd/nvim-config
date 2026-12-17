@@ -61,6 +61,11 @@ local global = {
   -- New: <leader>dp is LazyVim's profiler group (dpp/dph/dps), so not used.
   { "<leader>dm", "palette", "Debug Commands" },
   { "<leader>d.", "return_to_pc", "Return to Execution Point" },
+  -- LazyVim dap.core dj/dk (dap.down/up), as inspected-frame selection: down
+  -- moves toward the callee (stack top), up toward the caller. Never touches
+  -- nvim-dap's current_frame or execution.
+  { "<leader>dj", "frame.down", "Down" },
+  { "<leader>dk", "frame.up", "Up" },
 }
 
 local common = {
@@ -111,6 +116,8 @@ vim.list_extend(M.ids, {
   "palette",
   "help",
   "return_to_pc",
+  "frame.up",
+  "frame.down",
   "evaluate",
   "repl.toggle",
   "output.input",
@@ -390,6 +397,62 @@ function Keys:register()
       return self.session:return_to_pc() ~= false, "No stopped frame"
     end,
   })
+  -- Inspected frame list for the selected thread: the session's native stack
+  -- plus frames the Call Stack panel paged in for that same stack.
+  local function frames_of(ctx)
+    local native = self.session.stacks and self.session.stacks[ctx.thread_id]
+    if not native or not native[1] then
+      return
+    end
+    local p = panel("stack")
+    local page = p and p.pages and p.pages[ctx.thread_id]
+    if page and page.native == native and page.offset == #native and page.extra and page.extra[1] then
+      return vim.list_extend(vim.list_extend({}, native), page.extra)
+    end
+    return native
+  end
+  local function neighbour(ctx, delta)
+    if ctx.phase ~= "paused" or not ctx.session then
+      return nil, "No stopped frame"
+    end
+    local thread = ctx.session.threads and ctx.session.threads[ctx.thread_id]
+    if not thread or not thread.stopped then
+      return nil, "Thread is not stopped"
+    end
+    local frames = frames_of(ctx)
+    if not frames or not ctx.frame then
+      return nil, "Waiting for stack"
+    end
+    for i, f in ipairs(frames) do
+      if f.id == ctx.frame.id then
+        local frame = frames[i + delta]
+        if not frame then
+          return nil, delta > 0 and "Already at outermost frame" or "Already at innermost frame"
+        end
+        return frame
+      end
+    end
+    return nil, "Frame is no longer available"
+  end
+  for _, pair in ipairs({ { "frame.up", 1 }, { "frame.down", -1 } }) do
+    local id, delta = pair[1], pair[2]
+    add({
+      id = id,
+      label = delta > 0 and "Inspect caller frame" or "Inspect callee frame",
+      hint = delta > 0 and "up" or "down",
+      enabled = function(ctx)
+        local frame, reason = neighbour(ctx, delta)
+        return frame ~= nil, reason
+      end,
+      run = function(ctx)
+        local frame, reason = neighbour(ctx, delta)
+        if not frame then
+          return false, reason
+        end
+        return self.session:select_frame(ctx.thread_id, frame) ~= false, "Frame is no longer available"
+      end,
+    })
+  end
   add({
     id = "evaluate",
     label = "Evaluate expression",

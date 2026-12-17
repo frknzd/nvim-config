@@ -45,6 +45,8 @@ H.run(function()
     "palette",
     "help",
     "return_to_pc",
+    "frame.up",
+    "frame.down",
     "evaluate",
     "repl.toggle",
     "output.input",
@@ -96,7 +98,7 @@ H.run(function()
     by_lhs[k] = spec.id
     assert(not spec[1]:find("^<leader>dp$"), "<leader>dp is LazyVim's profiler group")
     assert(spec[1]:upper() ~= "<C-P>", "Ctrl-P is not taken")
-    assert(not spec[1]:find("^<leader>d[gjkpPlwsaB]"), "unrelated LazyVim leader map overridden: " .. spec[1])
+    assert(not spec[1]:find("^<leader>d[gpPlwsaB]"), "unrelated LazyVim leader map overridden: " .. spec[1])
   end
   local expected = {
     ["n <F5>"] = "continue",
@@ -118,6 +120,9 @@ H.run(function()
     ["n <leader>do"] = "step_out",
     ["n <leader>dC"] = "run_to_cursor",
     ["n <leader>dm"] = "palette",
+    -- LazyVim dap.core: dj = dap.down() (toward callee), dk = dap.up() (caller).
+    ["n <leader>dj"] = "frame.down",
+    ["n <leader>dk"] = "frame.up",
   }
   for k, id in pairs(expected) do
     H.eq(id, by_lhs[k], "spec " .. k)
@@ -717,5 +722,143 @@ H.run(function()
   end
   real:dispose()
   registry:dispose()
+
+  ------------ <leader>dj/dk: inspected frame through the real session bridge
+  do
+    local Session = require("rdbg.session")
+    local Stack = require("rdbg.stack")
+    local f, mix = H.fake(), H.mix()
+    local native = f:session()
+    local bridge = Session.new({ dap = f.dap })
+    vim.cmd("silent! only")
+    local here = api.nvim_get_current_win()
+    vim.cmd("vsplit")
+    local stack_win = api.nvim_get_current_win()
+    api.nvim_set_current_win(here)
+    local fl = { active = "stack" }
+    function fl:win(view)
+      return view == "stack" and stack_win or nil
+    end
+    function fl:view(w)
+      return w == stack_win and "stack" or nil
+    end
+    function fl:active()
+      return self:view(api.nvim_get_current_win())
+    end
+    function fl:visible()
+      return true
+    end
+    local panel
+    panel = Stack.new({
+      id = "stack",
+      session = bridge,
+      layout = fl,
+      refresh = function()
+        panel:render(bridge:context())
+      end,
+    })
+    panel:attach(stack_win)
+    local function render()
+      panel:render(bridge:context())
+    end
+    local function marker(n)
+      local l = api.nvim_buf_get_lines(api.nvim_win_get_buf(stack_win), n - 1, n, false)[1] or ""
+      return l:sub(1, 3)
+    end
+    local reg = Actions.new({ session = bridge, layout = fl, panels = { stack = panel }, dap = f.dap })
+    notes = {}
+    local fk = Keys.new({ actions = reg, layout = fl, session = bridge, panels = { stack = panel }, notify = notify })
+    fk:install()
+    local function press(lhs)
+      notes = {}
+      api.nvim_set_current_win(here)
+      feed(lhs)
+      render()
+      return bridge:context().frame and bridge:context().frame.id, notes[1]
+    end
+
+    -- Idle: both refused with a reason, nothing sent.
+    local id, why = press("<leader>dk")
+    H.eq(nil, id)
+    H.eq("No stopped frame", why, "dk idle")
+    id, why = press("<leader>dj")
+    H.eq("No stopped frame", why, "dj idle")
+
+    f.dap.set_session(native)
+    native.event_stopped = function()
+      native.stopped_thread_id = 7
+      native.threads[7] = { id = 7, name = "main", stopped = true }
+      native:request("stackTrace", { threadId = 7, startFrame = 0 }, function(_, body)
+        native.threads[7].frames = body.stackFrames
+        native.current_frame = body.stackFrames[1]
+      end)
+    end
+    f:expect("stackTrace")
+    f:event(native, "stopped", mix.stopped)
+    f:deliver()
+    -- Stopped, stack not yet known.
+    id, why = press("<leader>dk")
+    H.eq("Waiting for stack", why, "dk before stack")
+    mix.stackTrace.totalFrames = 3
+    f:reply(#f.log, mix.stackTrace)
+    f:deliver()
+    render()
+    local exec = native.current_frame
+    H.eq(11, exec.id)
+    H.eq(11, bridge:context().frame.id)
+    H.eq("->^", marker(1))
+
+    -- Innermost: dj refused, selection unchanged.
+    id, why = press("<leader>dj")
+    H.eq(11, id)
+    H.eq("Already at innermost frame", why, "dj at top")
+    -- dk walks toward the caller, like dap.up().
+    id, why = press("<leader>dk")
+    H.eq({ 12, nil }, { id, why }, "dk -> caller")
+    H.eq("-> ", marker(1))
+    H.eq("  ^", marker(2), "Call Stack marks inspected frame")
+    id = press("<leader>dk")
+    H.eq(13, id, "dk -> outermost")
+    id, why = press("<leader>dk")
+    H.eq(13, id)
+    H.eq("Already at outermost frame", why, "dk at bottom")
+    -- dj walks back toward the callee, like dap.down().
+    id = press("<leader>dj")
+    H.eq(12, id, "dj -> callee")
+    H.eq("  ^", marker(2))
+    -- Execution never moved: native current_frame, stopped frame, PC marker.
+    assert(native.current_frame == exec, "native current_frame unchanged")
+    H.eq(11, bridge:context().stopped_frame.id)
+    H.eq("->", marker(1):sub(1, 2))
+    H.eq(1, #f.log, "no protocol requests for frame selection")
+    H.eq(true, select(1, reg:status("frame.up")))
+    H.eq(true, select(1, reg:status("frame.down")))
+
+    -- Frames paged into the Call Stack panel are reachable too.
+    local page = panel.pages[7]
+    page.extra = { { id = 14, name = "extra", instructionPointerReference = "0x1" } }
+    press("<leader>dk")
+    id, why = press("<leader>dk")
+    H.eq({ 14, nil }, { id, why }, "dk into paged frame")
+    H.eq("  ^", marker(4))
+    id = press("<leader>dj")
+    H.eq(13, id)
+
+    -- Running: refused, selection untouched.
+    native.threads[7].stopped = false
+    id, why = press("<leader>dj")
+    H.eq("Thread is not stopped", why, "dj running")
+    native.threads[7].stopped = true
+
+    -- Selected frame vanished from the known stack.
+    bridge.stacks[7] = { { id = 99, name = "other" } }
+    page.extra = {}
+    id, why = press("<leader>dk")
+    H.eq("Frame is no longer available", why)
+    fk:dispose()
+    reg:dispose()
+    panel:dispose()
+    bridge:dispose()
+  end
 end)
 print("ok rdbg.keys")

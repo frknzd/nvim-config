@@ -7,6 +7,19 @@ local api = vim.api
 H.run(function(t)
   vim.env.XDG_STATE_HOME = t.dir .. "/state"
   vim.o.columns, vim.o.lines = 200, 50
+  local configured = package.loaded["lazy.core.config"] ~= nil
+  if configured then
+    -- Give Rust language plugins a real workspace root when the fixture buffer opens.
+    assert(vim.fn.writefile({
+      "[package]",
+      'name = "fixture"',
+      'version = "0.1.0"',
+      'edition = "2021"',
+      "[[bin]]",
+      'name = "fixture"',
+      'path = "fixture.rs"',
+    }, t.dir .. "/Cargo.toml") == 0)
+  end
   local rdbg = require("rdbg")
   local file = debug.getinfo(rdbg.setup, "S").source:sub(2)
   assert(vim.startswith(vim.uv.fs_realpath(file), H.root .. "/lua/"), "rdbg not from checkout: " .. file)
@@ -46,6 +59,11 @@ H.run(function(t)
     end
     assert(layout:visible(), "auto-shown at launch")
     stopped("breakpoint", t:line("BREAK HERE"), "40")
+    if configured then
+      api.nvim_win_call(layout:win("assembly"), function()
+        assert(vim.fn.maparg("K", "n", false, true).callback == require("asmdoc").hover, "missing K docs")
+      end)
+    end
     assert(h:dispatch("step_over", { view = "source" }))
     stopped("step", t:line("STEP 01"), "42")
 

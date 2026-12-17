@@ -19,6 +19,8 @@
 #   Once rendered, the preview script must call `vim.cmd("redraw!")` and
 #   atomically create `RDBG_CAPTURE_READY` (write temp file + `os.rename`).
 #   Outputs written to <out_dir>: <cols>x<rows>.txt (plain) and <cols>x<rows>.ansi.
+#   A preview that owns live processes writes "exit" into the ready file; after the capture
+#   the harness creates RDBG_CAPTURE_DONE and waits for nvim to exit on its own.
 
 set -eu
 
@@ -138,7 +140,8 @@ capture_size() {
   session="cap_${cols}x${rows}"
   ready_file="$tmp_dir/ready-${size}"
   err_file="$tmp_dir/error-${size}"
-  rm -f "$ready_file" "$err_file"
+  done_file="$tmp_dir/done-${size}"
+  rm -f "$ready_file" "$err_file" "$done_file"
 
   tmux_cmd new-session -d -s "$session" -x "$cols" -y "$rows" -- \
     env \
@@ -152,6 +155,7 @@ capture_size() {
       RDBG_CAPTURE_PREVIEW="$preview_path" \
       RDBG_CAPTURE_READY="$ready_file" \
       RDBG_CAPTURE_ERROR="$err_file" \
+      RDBG_CAPTURE_DONE="$done_file" \
       RDBG_CAPTURE_SIZE="$size" \
       RDBG_CAPTURE_COLS="$cols" \
       RDBG_CAPTURE_ROWS="$rows" \
@@ -212,6 +216,23 @@ capture_size() {
 
   tmux_cmd capture-pane -p -t "$session" -S 0 -E "$last_row" >"$out_dir/${size}.txt"
   tmux_cmd capture-pane -p -e -t "$session" -S 0 -E "$last_row" >"$out_dir/${size}.ansi"
+  if grep -q '^exit' "$ready_file"; then
+    : >"$done_file"
+    ticks=0
+    until [ "$(tmux_cmd display-message -p -t "$session" '#{pane_dead}' 2>/dev/null || echo 1)" = "1" ]; do
+      if [ "$ticks" -ge "$max_ticks" ]; then
+        printf 'capture.sh: preview did not exit after capture at %s\n' "$size" >&2
+        exit 1
+      fi
+      sleep 0.05
+      ticks=$((ticks + 1))
+    done
+    if [ -f "$err_file" ]; then
+      printf 'capture.sh: preview cleanup failed at %s:\n' "$size" >&2
+      cat "$err_file" >&2
+      exit 1
+    fi
+  fi
   tmux_cmd kill-session -t "$session" >/dev/null 2>&1 || true
 }
 

@@ -723,6 +723,21 @@ hl.RenderMarkdownHint = { fg = c.module }
 hl.RenderMarkdownWarn = { fg = c.type }
 hl.RenderMarkdownError = { fg = c.error }
 
+-- rdbg: compact tabs and contextual footer hints.
+hl.RdbgTabActive = { fg = c.focus, bg = c.bg1, bold = true, underline = true }
+hl.RdbgTabInactive = { fg = c.fg_muted, bg = c.bg0 }
+hl.RdbgSource = { bg = c.bg1 }
+-- Assembly uses the same group for each line and its inline -> or ^ marker.
+hl.RdbgPC = { fg = c.hint, bg = c.info_bg, bold = true }
+hl.RdbgSelected = { fg = c.focus, bg = c.bg2, bold = true }
+hl.RdbgChanged = { fg = c.changed, bg = c.yellow_bg, bold = true }
+hl.RdbgType = { fg = c.fg_muted, italic = true }
+hl.RdbgBreakpointDisabled = { fg = c.fg_muted, strikethrough = true }
+hl.RdbgBreakpointPending = { fg = c.warning, italic = true }
+hl.RdbgBreakpointRejected = { fg = c.error, underline = true }
+hl.RdbgExit = { fg = c.info, italic = true }
+hl.RdbgError = { fg = c.error, bg = c.red_bg, bold = true }
+
 -- nvim-dap / dap-view / virtual text
 hl.DapStoppedLine = { bg = c.info_bg }
 hl.NvimDapVirtualText = { fg = c.fg_dim, italic = true }

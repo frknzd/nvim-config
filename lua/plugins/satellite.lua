@@ -22,6 +22,13 @@ return {
         "dap-view-help",
         "dap-disassembly",
         "dap-repl",
+        "rdbg_locals",
+        "rdbg_watch",
+        "rdbg_registers",
+        "rdbg_stack",
+        "rdbg_threads",
+        "rdbg_breakpoints",
+        "rdbg_output",
       },
       -- (satellite's README documents a `width` option, but the plugin never reads it.)
       handlers = {

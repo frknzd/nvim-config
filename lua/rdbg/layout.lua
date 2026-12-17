@@ -1,0 +1,632 @@
+local api = vim.api
+local views = require("rdbg.types").views
+local defaults = {
+  source = "code",
+  assembly = "asm",
+  locals = "inspector",
+  watch = "inspector",
+  registers = "inspector",
+  stack = "navigation",
+  threads = "navigation",
+  breakpoints = "navigation",
+  output = "console",
+  repl = "console",
+}
+local labels = {
+  source = "Source",
+  assembly = "Assembly",
+  locals = "Locals",
+  watch = "Watch",
+  registers = "Registers",
+  stack = "Stack",
+  threads = "Threads",
+  breakpoints = "Breakpoints",
+  output = "Output",
+  repl = "REPL",
+}
+local order = { "code", "asm", "inspector", "tools", "navigation", "console" }
+local Layout = {}
+Layout.__index = Layout
+
+local function mode(opts)
+  local width, height = vim.o.columns, vim.o.lines
+  local w, h = math.max(opts.min_width, vim.o.winminwidth), math.max(opts.min_height, vim.o.winminheight)
+  if height < math.max(opts.compact_lines, h * 2 + vim.o.cmdheight + 3) then
+    return "single"
+  end
+  if width >= math.max(opts.wide_columns, w * 3 + 2) and height >= opts.wide_lines then
+    return "wide"
+  end
+  if width >= math.max(opts.standard_columns, w * 2 + 1) and height >= opts.standard_lines then
+    return "standard"
+  end
+  return "compact"
+end
+
+-- Placement always uses wide IDs. Projection is temporary, including when zoomed.
+local function project(id, size)
+  if size == "single" then
+    return "code"
+  end
+  if size ~= "wide" and id == "asm" then
+    return "code"
+  end
+  if size == "compact" and id ~= "code" then
+    return "tools"
+  end
+  return id
+end
+
+function Layout:_select(view)
+  self.focus = view
+  self.clock = self.clock + 1
+  self.recent[view] = self.clock
+end
+
+function Layout:_plan()
+  local groups = {}
+  local zoom = self.zoomed and project(self.placement[self.focus], self.size)
+  for _, view in ipairs(views) do
+    local id = project(self.placement[view], self.size)
+    if not zoom or zoom == id then
+      local group = groups[id] or { tabs = {}, selected = view }
+      table.insert(group.tabs, view)
+      if (self.recent[view] or 0) > (self.recent[group.selected] or 0) then
+        group.selected = view
+      end
+      groups[id] = group
+    end
+  end
+  return groups
+end
+
+function Layout:visible()
+  return self.tab ~= nil and api.nvim_tabpage_is_valid(self.tab) and #self:panes() > 0
+end
+
+local function valid(self, win)
+  return win and api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == self.tab
+end
+
+function Layout:panes()
+  local ids = {}
+  for _, id in ipairs(order) do
+    if valid(self, self.windows[id]) then
+      table.insert(ids, id)
+    end
+  end
+  return ids
+end
+
+function Layout:pane(view)
+  if not self.placement[view] then
+    return
+  end
+  local id = project(self.placement[view], self.size)
+  if valid(self, self.windows[id]) then
+    return id
+  end
+end
+
+function Layout:views(id)
+  return self.groups[id] and vim.list_slice(self.groups[id].tabs) or {}
+end
+
+function Layout:win(view)
+  local id = self:pane(view)
+  if id and self.groups[id].selected == view then
+    return self.windows[id]
+  end
+end
+
+function Layout:view(win)
+  for id, w in pairs(self.windows) do
+    if win == w and valid(self, w) then
+      return self.groups[id].selected
+    end
+  end
+end
+
+function Layout:active()
+  return self:view(api.nvim_get_current_win())
+end
+
+function Layout:subscribe(fn)
+  self.listeners[fn] = true
+  return function()
+    self.listeners[fn] = nil
+  end
+end
+
+function Layout:_notify()
+  for fn in pairs(self.listeners) do
+    fn()
+  end
+end
+
+function Layout:set_click(fn)
+  self.click = fn
+end
+
+local function status(ctx)
+  local text = ctx.phase or "idle"
+  if ctx.reason and ctx.phase == "paused" then
+    text = text .. ": " .. ctx.reason
+  end
+  if ctx.exit_code ~= nil then
+    text = text .. " (" .. ctx.exit_code .. ")"
+  end
+  if ctx.session_id then
+    text = text .. " #" .. ctx.session_id
+  end
+  if ctx.frame and ctx.stopped_frame and ctx.frame.id ~= ctx.stopped_frame.id then
+    text = text .. " inspecting"
+  end
+  if ctx.phase == "running" or ctx.phase == "exited" or ctx.phase == "disconnected" then
+    text = text .. " stale"
+  end
+  return text
+end
+
+local function escape(s)
+  return (tostring(s):gsub("%c", " "):gsub("%%", "%%%%"))
+end
+
+function Layout:_bars()
+  local panes = self:panes()
+  local status_win = self:win("source") or self:win("assembly") or self.windows[panes[1]]
+  for _, id in ipairs(panes) do
+    local group, win = self.groups[id], self.windows[id]
+    local width = api.nvim_win_get_width(win)
+    local selected = group.selected
+    local function tab(view)
+      local hl = view == selected and "RdbgTabActive" or "RdbgTabInactive"
+      local index = vim.fn.index(views, view) + 1
+      return ("%%#%s#%%%d@v:lua.%s@ %s %%T%%*"):format(hl, index, self.callback, labels[view])
+    end
+    local bar, used = "", 0
+    for _, view in ipairs(group.tabs) do
+      bar = bar .. tab(view)
+      used = used + #labels[view] + 2
+    end
+    local ctx = self.ctx
+    local info = status(ctx)
+    local code = selected == "source" or selected == "assembly"
+    if used > width or (code and used + vim.fn.strdisplaywidth(info) + 1 > width) then
+      bar = tab(selected) .. (#group.tabs > 1 and "+" or "")
+      used = #labels[selected] + 3
+    end
+    if selected == "assembly" and used + 14 <= width then
+      bar = bar .. "[instruction] "
+      used = used + 14
+    end
+    if selected == "source" then
+      if used + vim.fn.strdisplaywidth(info) + 1 > width and ctx.reason then
+        info = status(vim.tbl_extend("force", ctx, { reason = false }))
+      end
+      local frame = ctx.frame or ctx.stopped_frame or {}
+      local file = frame.source or {}
+      local location = file.name or (file.path and vim.fn.fnamemodify(file.path, ":t")) or ""
+      if frame.line then
+        location = location .. ":" .. frame.line
+      end
+      bar = escape(info) .. " " .. bar .. "%<" .. escape((frame.name or "") .. " " .. location)
+    elseif win == status_win and used + vim.fn.strdisplaywidth(info) + 2 <= width then
+      bar = bar .. "%=" .. escape(info) .. " "
+    end
+    if vim.wo[win].winbar ~= bar then
+      vim.wo[win].winbar = bar
+    end
+  end
+end
+
+-- Remember native sizes before replacing windows, never the clamped sizes
+-- reported for the old splits after the terminal has already shrunk.
+function Layout:_remember()
+  if not self:visible() or self.columns ~= vim.o.columns or self.lines ~= vim.o.lines then
+    return
+  end
+  local sizes = {}
+  for _, id in ipairs(self:panes()) do
+    local win = self.windows[id]
+    sizes[id] = { width = api.nvim_win_get_width(win), height = api.nvim_win_get_height(win) }
+  end
+  self.sizes[self:_key(self:panes())] = sizes
+end
+
+local function switch(win, buf)
+  if api.nvim_win_get_buf(win) ~= buf then
+    api.nvim_win_call(win, function()
+      vim.cmd("keepalt hide buffer " .. buf)
+    end)
+  end
+end
+
+function Layout:_save_views()
+  for _, id in ipairs(self:panes()) do
+    local win = self.windows[id]
+    local buf = api.nvim_win_get_buf(win)
+    if buf ~= self.scratch then
+      self.saved[self.groups[id].selected] = { buf = buf, position = api.nvim_win_call(win, vim.fn.winsaveview) }
+    end
+  end
+end
+
+function Layout:_bind(groups, rebuild)
+  for id, win in pairs(self.windows) do
+    local view = groups[id].selected
+    if rebuild or self.groups[id].selected ~= view then
+      local saved = self.saved[view]
+      if saved and api.nvim_buf_is_loaded(saved.buf) then
+        switch(win, saved.buf)
+        api.nvim_win_call(win, function()
+          vim.fn.winrestview(saved.position)
+        end)
+      else
+        switch(win, self.scratch)
+      end
+    end
+  end
+  self.groups = groups
+  api.nvim_set_current_win(assert(self:win(self.focus)))
+  self:_bars()
+end
+
+function Layout:_key(ids)
+  return table.concat(ids, "/") .. ":" .. self.columns .. "x" .. self.lines
+end
+
+function Layout:_build(groups, anchor)
+  local ids = {}
+  for _, id in ipairs(order) do
+    if groups[id] then
+      table.insert(ids, id)
+    end
+  end
+  self.columns, self.lines = vim.o.columns, vim.o.lines
+  local sizes, opts = self.sizes[self:_key(ids)] or {}, self.opts
+  local windows = {}
+  local function split(win, id, side, fraction, remaining)
+    local vertical = side == "right"
+    local attr = vertical and "width" or "height"
+    local total = (vertical and api.nvim_win_get_width(win) or api.nvim_win_get_height(win)) - 1
+    local min = vertical and math.max(opts.min_width, vim.o.winminwidth)
+      or math.max(opts.min_height, vim.o.winminheight)
+    local size = sizes[id] and sizes[id][attr] or math.floor(total * fraction + 0.5)
+    local max = total - (min + 1) * (remaining or 1) + 1
+    local config = { win = win, split = side, [attr] = math.min(max, math.max(min, size)) }
+    return api.nvim_open_win(self.scratch, false, config)
+  end
+  local code = groups.code and "code" or groups.asm and "asm"
+  local lower = groups.inspector and "inspector" or groups.tools and "tools"
+  local rail = groups.navigation and "navigation" or groups.console and "console"
+  if rail then
+    local right = anchor
+    if code or lower then
+      right = split(anchor, rail, "right", opts.rail, groups.code and groups.asm and 2 or 1)
+    end
+    windows[rail] = right
+    if groups.navigation and groups.console then
+      windows.console = split(right, "console", "below", opts.lower)
+    end
+  end
+  if lower then
+    windows[lower] = code and split(anchor, lower, "below", opts.lower) or anchor
+  end
+  if code then
+    windows[code] = anchor
+  end
+  if groups.code and groups.asm then
+    windows.asm = split(anchor, "asm", "right", 1 - opts.source)
+  end
+  self.windows = windows
+end
+
+function Layout:_apply(reset)
+  local groups = self:_plan()
+  self:_save_views()
+  local rebuild = reset or self.columns ~= vim.o.columns or self.lines ~= vim.o.lines
+  for _, id in ipairs(order) do
+    local exists = self.windows[id] ~= nil and valid(self, self.windows[id])
+    if (groups[id] ~= nil) ~= exists or (self.windows[id] and not exists) then
+      rebuild = true
+    end
+  end
+  if rebuild then
+    if not reset then
+      self:_remember()
+    end
+    local anchor = self.windows[self:panes()[1]] or api.nvim_get_current_win()
+    for _, win in pairs(self.windows) do
+      if win ~= anchor and valid(self, win) then
+        api.nvim_win_hide(win)
+      end
+    end
+    switch(anchor, self.scratch)
+    self:_build(groups, anchor)
+  end
+  self:_bind(groups, rebuild)
+end
+
+-- Window operations synchronously trigger WinEnter, WinClosed, etc. Only
+-- publish once all handles describe the new placement.
+function Layout:_change(fn)
+  if self.busy or self.disposed then
+    return
+  end
+  self.busy = true
+  local ok, err = pcall(fn)
+  self.busy = false
+  if not ok then
+    error(err, 0)
+  end
+  self:_notify()
+end
+
+function Layout:_save_origin()
+  local origin = self.origin
+  if origin and api.nvim_get_current_win() == origin.win then
+    origin.buf, origin.position = api.nvim_get_current_buf(), vim.fn.winsaveview()
+  end
+end
+
+function Layout:_restore_origin()
+  local origin = self.origin
+  if origin and api.nvim_get_current_win() == origin.win and api.nvim_get_current_buf() == origin.buf then
+    local pos = vim.fn.winsaveview()
+    if pos.lnum == origin.position.lnum and pos.col == origin.position.col then
+      vim.fn.winrestview(origin.position)
+    end
+  end
+end
+
+function Layout:show()
+  self.pending = false
+  self:_change(function()
+    if self:visible() then
+      api.nvim_set_current_tabpage(self.tab)
+    else
+      self.origin = { tab = api.nvim_get_current_tabpage(), win = api.nvim_get_current_win() }
+      self:_save_origin()
+      -- With no space for a new tabline Neovim can report E36 *after*
+      -- successfully opening the tab. Don't leave that window untracked.
+      local ok, err = pcall(vim.cmd, "tab split")
+      local tab = api.nvim_get_current_tabpage()
+      if tab == self.origin.tab or (not ok and not tostring(err):find("E36:")) then
+        error(err or "Could not open debug tab", 0)
+      end
+      self.tab = tab
+      self.windows = {}
+    end
+    self.size = mode(self.opts)
+    self:_apply()
+  end)
+end
+
+function Layout:hide()
+  self.pending = false
+  if not self:visible() then
+    return
+  end
+  self:_change(function()
+    self:_remember()
+    self:_save_views()
+    if api.nvim_get_current_tabpage() == self.tab then
+      if api.nvim_win_is_valid(self.origin.win) then
+        api.nvim_set_current_win(self.origin.win)
+        self:_restore_origin()
+      elseif api.nvim_tabpage_is_valid(self.origin.tab) then
+        api.nvim_set_current_tabpage(self.origin.tab)
+      elseif #api.nvim_list_tabpages() == 1 then
+        vim.cmd("tabnew")
+      end
+    end
+    for _, win in pairs(self.windows) do
+      if valid(self, win) then
+        api.nvim_win_hide(win)
+      end
+    end
+    self.tab, self.windows, self.groups = nil, {}, {}
+  end)
+end
+
+function Layout:show_view(view)
+  assert(defaults[view], "unknown view")
+  if not self:visible() then
+    self:show()
+  end
+  self:_change(function()
+    api.nvim_set_current_tabpage(self.tab)
+    self:_select(view)
+    self:_apply()
+  end)
+end
+
+function Layout:cycle(delta)
+  local active = self:active()
+  if not active then
+    return
+  end
+  local tabs = self:views(self:pane(active))
+  self:show_view(tabs[(vim.fn.index(tabs, active) + delta) % #tabs + 1])
+end
+
+function Layout:move(view, pane)
+  assert(defaults[view] and vim.tbl_contains(self:panes(), pane), "invalid destination")
+  if self:pane(view) ~= pane then
+    self.placement[view] = self.placement[self.groups[pane].selected]
+  end
+  self:show_view(view)
+end
+
+function Layout:zoom()
+  if not self:active() then
+    return
+  end
+  self.zoomed = not self.zoomed
+  self:show_view(self.focus)
+end
+
+function Layout:reset()
+  if not self:visible() then
+    return
+  end
+  self:_change(function()
+    api.nvim_set_current_tabpage(self.tab)
+    self.placement, self.sizes, self.zoomed = vim.deepcopy(defaults), {}, false
+    self:_apply(true)
+  end)
+end
+
+local function typing()
+  return vim.fn.mode():match("^[itRc]") ~= nil
+end
+
+function Layout:reflow()
+  if typing() then
+    return
+  end
+  if self.pending then
+    self:show()
+  end
+  if not self:active() then
+    return
+  end
+  local size = mode(self.opts)
+  if size == self.size then
+    self.columns, self.lines = vim.o.columns, vim.o.lines
+    self:_bars()
+    return
+  end
+  self:_change(function()
+    self.size = size
+    self:_apply()
+  end)
+end
+
+function Layout:update(ctx, change)
+  self.ctx = ctx
+  local live = ctx.phase == "running" or ctx.phase == "paused"
+  if not live and ctx.phase ~= "starting" then
+    self.started, self.pending = nil, false
+  end
+  if ctx.phase == "starting" or (live and (not change or change == "session")) then
+    local run = ctx.session or ctx.session_id or true
+    if self.started ~= run then
+      self.started = run
+      if not self:visible() then
+        self.pending = typing()
+        if not self.pending then
+          self:show()
+        end
+      end
+    end
+  end
+  self:_bars()
+end
+
+function Layout:dispose()
+  if self.disposed then
+    return
+  end
+  self:hide()
+  self.disposed = true
+  api.nvim_del_augroup_by_id(self.augroup)
+  _G[self.callback] = nil
+  self.listeners = {}
+  if api.nvim_buf_is_valid(self.scratch) then
+    api.nvim_buf_delete(self.scratch, {})
+  end
+end
+
+local M = {}
+function M.new(opts)
+  local self = setmetatable({
+    opts = require("rdbg.options").layout((opts or {}).options),
+    placement = vim.deepcopy(defaults),
+    groups = {},
+    windows = {},
+    sizes = {},
+    saved = {},
+    listeners = {},
+    recent = {},
+    focus = "source",
+    clock = 0,
+    ctx = {},
+    scratch = api.nvim_create_buf(false, true),
+  }, Layout)
+  self.augroup = api.nvim_create_augroup("RdbgLayout" .. self.scratch, {})
+  self.callback = "RdbgTab" .. self.scratch
+  _G[self.callback] = function(index, _, button)
+    local win = vim.fn.getmousepos().winid
+    local view = views[index]
+    if button == "l" and self.click and view and self:pane(view) and self.windows[self:pane(view)] == win then
+      self.click({ view = view, win = win })
+    end
+  end
+  local function on(events, fn)
+    api.nvim_create_autocmd(events, {
+      group = self.augroup,
+      callback = function(ev)
+        if not self.busy and not self.disposed then
+          fn(ev)
+        end
+      end,
+    })
+  end
+  on("TabLeave", function()
+    if self:visible() then
+      self:_save_origin()
+    end
+  end)
+  on("TabEnter", function()
+    if self:visible() then
+      self:_restore_origin()
+    end
+  end)
+  on("WinEnter", function()
+    local view = self:active()
+    if view then
+      self:_select(view)
+    end
+    if self:visible() then
+      self:_notify()
+    end
+  end)
+  on("WinResized", function()
+    if self:active() then
+      self:_remember()
+      self:_bars()
+    end
+  end)
+  on({ "VimResized", "WinEnter", "ModeChanged" }, function()
+    if self.scheduled or not (self.pending or self:visible()) then
+      return
+    end
+    self.scheduled = true
+    vim.schedule(function()
+      self.scheduled = false
+      if not self.disposed then
+        self:reflow()
+      end
+    end)
+  end)
+  on("WinClosed", function(ev)
+    if not self:view(tonumber(ev.match)) then
+      return
+    end
+    self:_save_views()
+    vim.schedule(function()
+      if self.disposed then
+        return
+      end
+      if not self:visible() then
+        self.tab, self.windows, self.groups = nil, {}, {}
+      end
+      self:_notify()
+    end)
+  end)
+  return self
+end
+
+return M

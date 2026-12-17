@@ -35,14 +35,14 @@ local function styles()
   assert(groups.Changed.bold and groups.Type.italic)
   assert(groups.BreakpointDisabled.strikethrough and groups.BreakpointPending.italic)
   assert(groups.BreakpointRejected.underline and groups.Error.bold and groups.Exit.italic)
-  assert(hl("DapStoppedLine").bg and hl("NvimDapVirtualTextChanged").italic and hl("NvimDapViewTabSelected").bold)
+  assert(hl("DapStoppedLine").bg and hl("NvimDapVirtualTextChanged").italic)
   return groups
 end
 
 H.run(function()
   local excluded = H.load("plugins.satellite")[1].opts.excluded_filetypes
   for _, ft in ipairs({
-    "dap-view", "dap-view-term", "dap-view-hover", "dap-view-help", "dap-disassembly", "dap-repl",
+    "dap-disassembly", "dap-repl",
     "rdbg_locals", "rdbg_watch", "rdbg_registers", "rdbg_stack", "rdbg_threads", "rdbg_breakpoints", "rdbg_output",
   }) do
     assert(vim.tbl_contains(excluded, ft), ft)

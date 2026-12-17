@@ -738,37 +738,11 @@ hl.RdbgBreakpointRejected = { fg = c.error, underline = true }
 hl.RdbgExit = { fg = c.info, italic = true }
 hl.RdbgError = { fg = c.error, bg = c.red_bg, bold = true }
 
--- nvim-dap / dap-view / virtual text
+-- nvim-dap / virtual text
 hl.DapStoppedLine = { bg = c.info_bg }
 hl.NvimDapVirtualText = { fg = c.fg_dim, italic = true }
 hl.NvimDapVirtualTextChanged = { fg = c.type, italic = true }
 hl.NvimDapVirtualTextError = { fg = c.error, italic = true }
-hl.NvimDapViewTab = { fg = c.fg_faint, bg = c.bg0 }
-hl.NvimDapViewTabSelected = { fg = c.focus, bg = c.bg2, bold = true }
-hl.NvimDapViewTabFill = { bg = c.bg0 }
-hl.NvimDapViewFileName = { fg = c.path }
-hl.NvimDapViewLineNumber = { fg = c.fg_dim }
-hl.NvimDapViewSeparator = { fg = c.fg_faint }
-hl.NvimDapViewMissingData = { fg = c.fg_faint }
-hl.NvimDapViewThread = { fg = c.string }
-hl.NvimDapViewThreadStopped = { fg = c.focus }
-hl.NvimDapViewThreadError = { fg = c.error }
-hl.NvimDapViewFrameCurrent = { fg = c.focus, bold = true }
-hl.NvimDapViewWatchExpr = { fg = c.property }
-hl.NvimDapViewWatchUpdated = { fg = c.type, bold = true }
-hl.NvimDapViewWatchPending = { fg = c.fg_dim }
-hl.NvimDapViewWatchError = { fg = c.error }
-hl.NvimDapViewExceptionFilterEnabled = { fg = c.success }
-hl.NvimDapViewExceptionFilterDisabled = { fg = c.fg_faint }
-hl.NvimDapViewControlNC = { fg = c.fg_faint }
-hl.NvimDapViewControlPlay = { fg = c.string }
-hl.NvimDapViewControlPause = { fg = c.type }
-hl.NvimDapViewControlRunLast = { fg = c.string }
-hl.NvimDapViewControlTerminate = { fg = c.error }
-hl.NvimDapViewControlDisconnect = { fg = c.error }
-for _, g in ipairs({ "StepInto", "StepOver", "StepOut", "StepBack" }) do
-  hl["NvimDapViewControl" .. g] = { fg = c.focus }
-end
 
 -- grug-far
 hl.GrugFarResultsMatch = { fg = c.fg_bright, bg = c.info_bg }

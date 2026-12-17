@@ -1,5 +1,6 @@
 local api = vim.api
 local views = require("rdbg.types").views
+local policy = require("rdbg.capabilities")
 local defaults = {
   source = "code",
   assembly = "asm",
@@ -63,12 +64,44 @@ function Layout:_select(view)
   self.recent[view] = self.clock
 end
 
+local function set(list)
+  local result = {}
+  for _, view in ipairs(list) do
+    result[view] = true
+  end
+  return result
+end
+
+-- Capability policy decides which views get tabs; placement is untouched.
+-- Missing ctx.capabilities (partial/mock contexts) means unknown: show all.
+function Layout:_policy(ctx, previous, scopes)
+  local tabs = views
+  if ctx.capabilities then
+    tabs, self.seen = policy.defaults(ctx, previous, self.overrides, scopes)
+  end
+  local available = set(tabs)
+  if not vim.deep_equal(available, self.available) then
+    self.available, self.dirty = available, true
+  end
+end
+
 function Layout:_plan()
+  if not self.available[self.focus] then
+    -- Prefer a sibling from the lost view's pane, else source.
+    local best, pane = nil, self.placement[self.focus]
+    for view, time in pairs(self.recent) do
+      if self.available[view] and self.placement[view] == pane and time > (self.recent[best] or -1) then
+        best = view
+      end
+    end
+    -- In compact mode another group's recent tab could otherwise win the same pane.
+    self:_select(best or "source")
+  end
   local groups = {}
   local zoom = self.zoomed and project(self.placement[self.focus], self.size)
   for _, view in ipairs(views) do
     local id = project(self.placement[view], self.size)
-    if not zoom or zoom == id then
+    if self.available[view] and (not zoom or zoom == id) then
       local group = groups[id] or { tabs = {}, selected = view }
       table.insert(group.tabs, view)
       if (self.recent[view] or 0) > (self.recent[group.selected] or 0) then
@@ -99,7 +132,7 @@ function Layout:panes()
 end
 
 function Layout:pane(view)
-  if not self.placement[view] then
+  if not self.placement[view] or not self.available[view] then
     return
   end
   local id = project(self.placement[view], self.size)
@@ -323,6 +356,7 @@ function Layout:_build(groups, anchor)
 end
 
 function Layout:_apply(reset)
+  self.dirty = false
   local groups = self:_plan()
   self:_save_views()
   local rebuild = reset or self.columns ~= vim.o.columns or self.lines ~= vim.o.lines
@@ -435,6 +469,10 @@ function Layout:show_view(view)
   if not self:visible() then
     self:show()
   end
+  if not self.available[view] then
+    -- Explicit request pins the view until reset.
+    self.overrides[view], self.available[view] = true, true
+  end
   self:_change(function()
     api.nvim_set_current_tabpage(self.tab)
     self:_select(view)
@@ -473,7 +511,8 @@ function Layout:reset()
   end
   self:_change(function()
     api.nvim_set_current_tabpage(self.tab)
-    self.placement, self.sizes, self.zoomed = vim.deepcopy(defaults), {}, false
+    self.placement, self.sizes, self.zoomed, self.overrides = vim.deepcopy(defaults), {}, false, {}
+    self:_policy(self.ctx, self.seen)
     self:_apply(true)
   end)
 end
@@ -493,7 +532,7 @@ function Layout:reflow()
     return
   end
   local size = mode(self.opts)
-  if size == self.size then
+  if size == self.size and not self.dirty then
     self.columns, self.lines = vim.o.columns, vim.o.lines
     self:_bars()
     return
@@ -504,8 +543,10 @@ function Layout:reflow()
   end)
 end
 
-function Layout:update(ctx, change)
+-- scopes: optional successful cached scopes reply for ctx.frame (never fetched here).
+function Layout:update(ctx, change, scopes)
   self.ctx = ctx
+  self:_policy(ctx, change ~= "session" and self.seen or nil, scopes)
   local live = ctx.phase == "running" or ctx.phase == "paused"
   if not live and ctx.phase ~= "starting" then
     self.started, self.pending = nil, false
@@ -521,6 +562,13 @@ function Layout:update(ctx, change)
         end
       end
     end
+  end
+  -- Replan only when tabs changed and the user is in a debug pane, not typing.
+  -- Otherwise reflow applies it on the next WinEnter/ModeChanged; show() always does.
+  if self.dirty and self:active() and not typing() then
+    self:_change(function()
+      self:_apply()
+    end)
   end
   self:_bars()
 end
@@ -550,6 +598,8 @@ function M.new(opts)
     saved = {},
     listeners = {},
     recent = {},
+    overrides = {},
+    available = set(views),
     focus = "source",
     clock = 0,
     ctx = {},

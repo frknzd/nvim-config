@@ -13,14 +13,17 @@ local function label(id, name, key)
   end
 end
 
+-- Tab keys are `g` + letter: dap-view's default single capitals (W, B, E, T, ...) shadow motions
+-- in the panel. <Tab>/<S-Tab> cycle through the tabs.
 local sections = {
-  { "scopes", "Scopes", "S" },
-  { "watches", "Watches", "W" },
-  { "threads", "Threads", "T" },
-  { "breakpoints", "Breakpoints", "B" },
-  { "exceptions", "Exceptions", "E" },
-  { "repl", "REPL", "R" },
-  { "console", "Console", "C" },
+  { "scopes", "Scopes", "gs" },
+  { "watches", "Watches", "gw" },
+  { "threads", "Threads", "gf" }, -- frames
+  { "breakpoints", "Breakpoints", "gb" },
+  { "exceptions", "Exceptions", "gx" },
+  { "repl", "REPL", "gr" },
+  { "console", "Console", "gc" },
+  { "sessions", "Sessions", "gS" },
 }
 
 local base_sections = {}
@@ -88,6 +91,9 @@ return {
         base_sections = base_sections,
         controls = { enabled = true },
       },
+      keymaps = {
+        base = { next_view = "<Tab>", prev_view = "<S-Tab>" },
+      },
       windows = {
         position = "right",
         size = function()
@@ -97,6 +103,10 @@ return {
       -- Open when a session starts, close when the last one ends (what LazyVim did for dap-ui).
       auto_toggle = true,
     },
+    config = function(_, opts)
+      require("dap-view").setup(opts)
+      require("config.dap_panel").setup() -- h/l tree keys, cursor keeping, <C-hjkl>, q
+    end,
   },
 
   -- Disassembly tab (`D`) in dap-view: instructions around the PC, with instruction stepping.
@@ -108,7 +118,7 @@ return {
     dependencies = { "igorlfs/nvim-dap-view" },
     opts = {
       dapui_register = false,
-      dapview = { keymap = "D", label = label("disassembly", "Disassembly", "D") },
+      dapview = { keymap = "gd", label = label("disassembly", "Disassembly", "gd") },
     },
   },
 

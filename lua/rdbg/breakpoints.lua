@@ -1,0 +1,519 @@
+-- Integration: F9 -> toggle_source(buf,line) or toggle_instruction(assemblyRow.address).
+-- Route leader D through clear(); native clear only knows enabled source signs.
+-- Enter/d/t -> open/delete/enable(row). Inject jump_source(buf,line) to route
+-- through the editable Source panel. Call decorate() after Assembly renders,
+-- including when Breakpoints is hidden. Actions return ok, reason?.
+local api = vim.api
+local Panel = {}
+Panel.__index = Panel
+
+local function key(address)
+  local hex = address:match("^0[xX](%x+)$") or address:match("^(%x+)$")
+  return hex and hex:lower():gsub("^0+(%x)", "%1") or address
+end
+
+local function temporary(self)
+  -- Pinned dap installs this restore hook while it owns the source sign set.
+  return rawget(self.dap.listeners.before.event_stopped, "dap.run_to_cursor") ~= nil
+end
+
+local function source_id(buf, line)
+  return ("source:%d:%d"):format(buf, line)
+end
+
+local function forget(self, item)
+  if api.nvim_buf_is_valid(item.buf) then
+    api.nvim_buf_del_extmark(item.buf, self.ns, item.mark)
+  end
+  self.disabled[item] = nil
+end
+
+local function sources(self)
+  if temporary(self) then
+    return self.snapshot
+  end
+  local items = {}
+  for buf, entries in pairs(self.bp.get()) do
+    for _, bp in ipairs(entries) do
+      items[source_id(buf, bp.line)] = bp
+    end
+  end
+  for item in pairs(self.disabled) do
+    local pos = api.nvim_buf_is_valid(item.buf) and api.nvim_buf_get_extmark_by_id(item.buf, self.ns, item.mark, {})
+    local line = pos and pos[1] and pos[1] + 1
+    if line and not items[source_id(item.buf, line)] then
+      item.line = line
+      items[source_id(item.buf, line)] = item
+    else
+      -- A native leader action at the same location supersedes our copy.
+      forget(self, item)
+    end
+  end
+  self.snapshot = items
+  return items
+end
+
+local function source_toggle(self, buf, line, restore)
+  if temporary(self) then
+    return false, "Run to cursor is using temporary breakpoints"
+  end
+  if not api.nvim_buf_is_loaded(buf) or line < 1 or line > api.nvim_buf_line_count(buf) then
+    return false, "Source line is unavailable"
+  end
+  -- Public dap actions broadcast to all sessions and update its quickfix list.
+  -- No sign/extmark cloning or line text checks (an empty line is valid).
+  api.nvim_buf_call(buf, function()
+    local view = vim.fn.winsaveview()
+    api.nvim_win_set_cursor(0, { line, 0 })
+    local ok, err
+    if restore then
+      ok, err = pcall(self.dap.set_breakpoint, restore.condition, restore.hitCondition, restore.logMessage)
+    else
+      ok, err = pcall(self.dap.toggle_breakpoint)
+    end
+    vim.fn.winrestview(view)
+    if not ok then
+      error(err)
+    end
+  end)
+  if restore then
+    forget(self, restore)
+  end
+  sources(self)
+  self.refresh()
+  return true
+end
+
+function Panel:toggle_source(buf, line)
+  local item = sources(self)[source_id(buf, line)]
+  return source_toggle(self, buf, line, item and item.disabled and item or nil)
+end
+
+-- A replacement is a session mutation, not a frame read. Serialize writes so
+-- the adapter cannot apply an older list last. Even on error, send a queued
+-- newer intent; otherwise roll back to the last acknowledged list.
+local function send(self, s, run)
+  if run.pending then
+    return
+  end
+  local sent, args, active = run.items, { breakpoints = {} }, {}
+  for _, item in ipairs(sent) do
+    if not item.disabled then
+      table.insert(active, item)
+      table.insert(args.breakpoints, { instructionReference = item.address })
+    end
+  end
+  run.pending, run.error = true, nil
+  local function done(err, body)
+    if self.disposed or self.runs[s] ~= run then
+      return
+    end
+    run.pending = false
+    if err then
+      if run.items == sent then
+        run.items = run.accepted
+        run.error = tostring(type(err) == "table" and err.message or err)
+      end
+    else
+      for i, item in ipairs(active) do
+        item.state = (body and body.breakpoints or {})[i] or { verified = false, message = "Missing response" }
+      end
+      run.accepted = sent
+    end
+    if run.items ~= sent and not run.error then
+      send(self, s, run)
+    end
+    self.refresh()
+  end
+  local ok, err = pcall(s.request, s, "setInstructionBreakpoints", args, done)
+  if not ok then
+    done(err)
+  end
+end
+
+local function replace(self, address, action)
+  local ctx = self.session:context()
+  if not ctx.session or ctx.phase ~= "paused" then
+    return false, "Pause before editing instruction breakpoints"
+  end
+  if not ctx.capabilities.supportsInstructionBreakpoints then
+    return false, "Adapter does not support instruction breakpoints"
+  end
+  local run = self.runs[ctx.session]
+  if not run then
+    self.serial = self.serial + 1
+    run = { items = {}, accepted = {}, prefix = "instruction:" .. self.serial .. ":" }
+    self.runs[ctx.session] = run
+  end
+  local items = vim.deepcopy(run.items)
+  if action == "clear" then
+    items = {}
+  else
+    local found
+    for i, item in ipairs(items) do
+      if key(item.address) == key(address) then
+        found = true
+        if action == "enable" or (action == "toggle" and item.disabled) then
+          item.disabled = not item.disabled
+          item.state = nil
+        else
+          table.remove(items, i)
+        end
+        break
+      end
+    end
+    if not found then
+      if action ~= "toggle" then
+        return false, "Breakpoint no longer exists"
+      end
+      table.insert(items, { address = address })
+    end
+  end
+  run.items = items
+  send(self, ctx.session, run)
+  self.refresh()
+  return true
+end
+
+function Panel:toggle_instruction(address)
+  if type(address) ~= "string" or address == "" then
+    return false, "Select an instruction"
+  end
+  return replace(self, address, "toggle")
+end
+
+function Panel:clear()
+  if temporary(self) then
+    return false, "Run to cursor is using temporary breakpoints"
+  end
+  local run = self.runs[self.session:context().session]
+  if run and (#run.items > 0 or run.pending or run.error) then
+    local ok, reason = replace(self, nil, "clear")
+    if not ok then
+      return false, reason
+    end
+  end
+  self.dap.clear_breakpoints()
+  for item in pairs(self.disabled) do
+    forget(self, item)
+  end
+  self.snapshot = {}
+  self.refresh()
+  return true
+end
+
+local function status(item, run)
+  if item.disabled then
+    return "disabled", "RdbgBreakpointDisabled"
+  elseif run and run.pending then
+    return "pending", "RdbgBreakpointPending"
+  elseif item.state and item.state.verified == false then
+    return "unverified", "RdbgBreakpointRejected"
+  end
+  return "enabled", "RdbgPC"
+end
+
+function Panel:decorate()
+  local asm = self.assembly
+  local win = self.layout:win("assembly")
+  if not asm or not win or not api.nvim_win_is_valid(win) or api.nvim_win_get_buf(win) ~= asm.buf then
+    return
+  end
+  api.nvim_buf_clear_namespace(asm.buf, self.ns, 0, -1)
+  local ctx = self.session:context()
+  if asm.run ~= ctx.session_id then
+    return
+  end
+  local run = self.runs[ctx.session]
+  local jump = self.jump
+  self.jump = nil
+  if jump and jump.run == run and jump.generation == ctx.generation and win == api.nvim_get_current_win() then
+    local line = asm:line_for_address(jump.address)
+    if line then
+      api.nvim_win_set_cursor(win, { line, 0 })
+    end
+  end
+  for _, item in ipairs(run and run.items or {}) do
+    local line = asm:line_for_address(item.address)
+    if line then
+      local state, group = status(item, run)
+      local symbol = ({ disabled = "-", pending = "?", unverified = "!", enabled = "*" })[state]
+      api.nvim_buf_set_extmark(asm.buf, self.ns, line - 1, 0, { sign_text = symbol, sign_hl_group = group })
+    end
+  end
+end
+
+local function rows(self)
+  local result = {}
+  for id, item in pairs(sources(self)) do
+    local path = api.nvim_buf_get_name(item.buf)
+    table.insert(result, { id = id, location = { path = path, line = item.line }, data = item })
+  end
+  table.sort(result, function(a, b)
+    if a.data.buf == b.data.buf then
+      return a.data.line < b.data.line
+    end
+    return a.data.buf < b.data.buf
+  end)
+  local run = self.runs[self.session:context().session]
+  for _, item in ipairs(run and run.items or {}) do
+    table.insert(result, { id = run.prefix .. key(item.address), address = item.address, data = item })
+  end
+  return result, run
+end
+
+local function resolve(self, row)
+  for _, current in ipairs(rows(self)) do
+    if row and row.id == current.id then
+      return current
+    end
+  end
+end
+
+local function change(self, row, action)
+  row = resolve(self, row)
+  if not row then
+    return false, "Breakpoint no longer exists"
+  end
+  if row.address then
+    return replace(self, row.address, action)
+  end
+  local item = row.data
+  if temporary(self) then
+    return false, "Run to cursor is using temporary breakpoints"
+  end
+  if item.disabled and action == "delete" then
+    forget(self, item)
+    self.refresh()
+    return true
+  end
+  local ok, reason = source_toggle(self, item.buf, item.line, item.disabled and item or nil)
+  if ok and action == "enable" and not item.disabled then
+    local copy = {
+      buf = item.buf,
+      line = item.line,
+      condition = item.condition,
+      hitCondition = item.hitCondition,
+      logMessage = item.logMessage,
+      disabled = true,
+      mark = api.nvim_buf_set_extmark(item.buf, self.ns, item.line - 1, 0, {}),
+    }
+    self.disabled[copy] = true
+    sources(self)
+    self.refresh()
+  end
+  return ok, reason
+end
+
+function Panel:enable(row)
+  return change(self, row, "enable")
+end
+
+function Panel:delete(row)
+  return change(self, row, "delete")
+end
+
+function Panel:open(row)
+  row = resolve(self, row)
+  if not row then
+    return false, "Breakpoint no longer exists"
+  end
+  if row.location then
+    return self.jump_source(row.data.buf, row.location.line)
+  end
+  local asm, ctx = self.assembly, self.session:context()
+  if not asm or asm.run ~= ctx.session_id or not asm:line_for_address(row.address) then
+    return false, "Address outside current disassembly"
+  end
+  -- Compact layouts may not attach the assembly buffer until reconciliation.
+  self.jump = { run = self.runs[ctx.session], generation = ctx.generation, address = row.address }
+  self.layout:show_view("assembly")
+  self:decorate()
+  return true
+end
+
+function Panel:row(line)
+  return self.rows[line]
+end
+
+function Panel:detach()
+  if self.win and api.nvim_win_is_valid(self.win) and api.nvim_win_get_buf(self.win) == self.buf then
+    self.view = api.nvim_win_call(self.win, vim.fn.winsaveview)
+  end
+  self.win = nil
+end
+
+function Panel:attach(win)
+  self:detach()
+  if not self.buf or not api.nvim_buf_is_valid(self.buf) then
+    self.buf = api.nvim_create_buf(false, true)
+    local bo = vim.bo[self.buf]
+    bo.bufhidden, bo.modifiable, bo.filetype = "hide", false, "rdbg_breakpoints"
+  end
+  self.win = win
+  api.nvim_win_set_buf(win, self.buf)
+  if self.view then
+    api.nvim_win_call(win, function()
+      vim.fn.winrestview(self.view)
+    end)
+  end
+end
+
+function Panel:render()
+  local win = self.win
+  if
+    not win
+    or not api.nvim_win_is_valid(win)
+    or self.layout:win(self.id) ~= win
+    or api.nvim_win_get_buf(win) ~= self.buf
+  then
+    return
+  end
+  local view = api.nvim_win_call(win, vim.fn.winsaveview)
+  local selected = self.rows[view.lnum]
+  local list, run = rows(self)
+  local lines, groups = {}, {}
+  for i, row in ipairs(list) do
+    local item = row.data
+    local state, group = status(item, row.address and run or nil)
+    local label = row.address or (vim.fn.fnamemodify(row.location.path, ":~:.") .. ":" .. item.line)
+    local parts = {
+      "[" .. state .. "]",
+      label,
+      item.condition and "if " .. item.condition or "",
+      item.hitCondition and "hits " .. item.hitCondition or "",
+      item.logMessage and "log " .. item.logMessage or "",
+      state == "unverified" and item.state.message or "",
+    }
+    lines[i] = table
+      .concat(
+        vim.tbl_filter(function(v)
+          return v ~= ""
+        end, parts),
+        " "
+      )
+      :gsub("[\r\n]", " ")
+    groups[i] = group
+    if selected and selected.id == row.id then
+      view.lnum = i
+    end
+  end
+  if run and run.error then
+    lines[#lines + 1] = ("Instruction update failed: " .. run.error .. " (retry action)"):gsub("[\r\n]", " ")
+    groups[#lines] = "RdbgError"
+  elseif run and run.pending and #run.items == 0 then
+    table.insert(lines, "Clearing instruction breakpoints...")
+  end
+  if #lines == 0 then
+    lines[1] = "No breakpoints (F9 to add)"
+  end
+  self.rows = list
+  vim.bo[self.buf].modifiable = true
+  api.nvim_buf_set_lines(self.buf, 0, -1, false, lines)
+  vim.bo[self.buf].modifiable = false
+  api.nvim_buf_clear_namespace(self.buf, self.ns, 0, -1)
+  for i, group in pairs(groups) do
+    api.nvim_buf_set_extmark(
+      self.buf,
+      self.ns,
+      i - 1,
+      0,
+      { hl_group = group, end_col = lines[i]:find("]", 1, true) or #lines[i] }
+    )
+  end
+  api.nvim_win_call(win, function()
+    vim.fn.winrestview(view)
+  end)
+end
+
+function Panel:dispose()
+  if self.disposed then
+    return
+  end
+  self.disposed = true
+  self:detach()
+  for _, listener in ipairs(self.listeners) do
+    listener[self] = nil
+  end
+  api.nvim_del_autocmd(self.watch)
+  for item in pairs(self.disabled) do
+    forget(self, item)
+  end
+  self.runs = {}
+  if self.assembly and self.assembly.buf and api.nvim_buf_is_valid(self.assembly.buf) then
+    api.nvim_buf_clear_namespace(self.assembly.buf, self.ns, 0, -1)
+  end
+  if self.buf and api.nvim_buf_is_valid(self.buf) then
+    api.nvim_buf_delete(self.buf, { force = true })
+  end
+end
+
+local M = {}
+function M.new(opts)
+  local self = setmetatable({
+    id = "breakpoints",
+    session = opts.session,
+    layout = opts.layout,
+    refresh = opts.refresh,
+    dap = opts.dap,
+    bp = opts.breakpoints or require("dap.breakpoints"),
+    assembly = opts.assembly,
+    jump_source = opts.jump_source,
+    ns = api.nvim_create_namespace("rdbg.breakpoints"),
+    disabled = {},
+    snapshot = {},
+    rows = {},
+    listeners = {},
+    serial = 0,
+    runs = setmetatable({}, { __mode = "k" }),
+  }, Panel)
+  local function listen(event, fn)
+    local listeners = self.dap.listeners.after[event]
+    listeners[self] = fn
+    table.insert(self.listeners, listeners)
+  end
+  for _, event in ipairs({ "restart", "event_initialized", "event_terminated", "event_exited", "disconnect" }) do
+    listen(event, function(s, err)
+      if event ~= "restart" or not err then
+        self.runs[s] = nil
+        self.jump = nil
+        self.refresh()
+      end
+    end)
+  end
+  listen("setBreakpoints", function()
+    self.refresh()
+  end)
+  listen("event_stopped", function()
+    self.refresh()
+  end)
+  listen("event_breakpoint", function(s, body)
+    local run, bp = self.runs[s], body.breakpoint
+    for i, item in ipairs(run and run.items or {}) do
+      if not run.pending and bp.id and item.state and item.state.id == bp.id then
+        if body.reason == "removed" then
+          table.remove(run.items, i)
+        else
+          item.state = bp
+        end
+        break
+      end
+    end
+    self.refresh()
+  end)
+  -- Offline native toggles have no DAP response to listen for.
+  self.watch = api.nvim_create_autocmd({ "CursorHold", "TextChanged", "CmdlineLeave" }, {
+    callback = function(ev)
+      if self.win and ev.buf ~= self.buf and not temporary(self) then
+        local previous = self.snapshot
+        if not vim.deep_equal(previous, sources(self)) then
+          self.refresh()
+        end
+      end
+    end,
+  })
+  sources(self)
+  return self
+end
+
+return M

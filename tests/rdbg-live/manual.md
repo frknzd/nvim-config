@@ -42,6 +42,16 @@ window layout (`:tabs`, `:ls`) to compare at the end.
 12. [ ] Resize to 80x24 (or `tmux resize`): compact layout, Source above a tabbed dock; every view reachable via `<Tab>`/palette, footer fits one line, no clipped tab row. Step focus stays in Source/dock as before. Enlarge again: layout returns to wide, native resizes kept.
 13. [ ] Very short (<16 lines): Source only; palette still works.
 
+### Newer features (all UNOBSERVED; see README "Debugger workspace")
+
+14. [ ] Assembly paging: paused in Assembly, `[a` / `]a` load earlier/later instructions; the PC marker, browsed row and selected frame stay put; no effect while running.
+15. [ ] Exception details: stop on a panic/exception (e.g. node `throw`, or a Rust panic with exception breakpoints); Source winbar shows `paused: <reason> type: message (details)`; narrow the window and it degrades to message, then reason only; `<F5>`/new stop clears it.
+16. [ ] Breakpoint editor: `e` on a Breakpoints row sets a condition (`a > 4`), hit count and log message; each takes effect (stops only when true / Nth hit / logs without stopping); empty input clears a field; Esc changes nothing; a disabled breakpoint stays disabled. From Source, `<leader>dm` -> edit breakpoint on the cursor line works. Unsupported fields are not offered; refused during run-to-cursor.
+17. [ ] Data breakpoints: `B` on a Locals and a Watch value row offers only the adapter's access types; picking one lists it in Breakpoints and stops on write. After the program exits/restarts it is gone. Adapters without support show a disabled reason.
+18. [ ] Memory inspector: `m` on a Locals/Watch/Registers row (pointer, e.g. `&buf`) opens Memory showing 128 bytes, base address, relative hex offsets, `??` for unreadable; `[m` / `]m` page back/forward; after a step the stale page is not reused.
+19. [ ] js-debug enrichment: in a TypeScript/pwa-node project, set a breakpoint in a `.ts` file *before* launch, `<F5>`; it binds (not grey/pending) and hits. A config with its own `outFiles`/`__workspaceFolder` is left unchanged.
+20. [ ] `<F6>` pause: also check it is a no-op/disabled reason when nothing is running and the palette lists it.
+
 ### Keys (record pass/fail and what the terminal sent)
 
 - [ ] `<F5> <F6> <F9> <F10> <F11>` plain.
@@ -64,6 +74,3 @@ window layout (`:tabs`, `:ls`) to compare at the end.
 
 Everything above. When done, replace `[ ]` with `[x]` plus environment and date, and record the outcome in `bd note nvim-s3r.17` / `nvim-s3r.19`.
 
-### Features not present in this checkout (not documented/tested here)
-
-Disassembly paging, exception details, breakpoint editor (conditions), data breakpoints, memory inspector: add checklist items when they land.

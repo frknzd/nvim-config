@@ -107,7 +107,7 @@ and registers `require("rdbg").keys()` as lazy.nvim keys. Specs: `lua/rdbg/CONTR
 
 It opens once, when a session launches, in a new tab; your editing tabs, maps and buffers are untouched.
 The first stop focuses Source unless you already focused another tool.
-Default tabs are Locals, Stack and Output; Watch, REPL, Registers, Assembly appear when wanted/supported.
+Default tabs are Locals, Stack and Output; Watch, REPL, Registers, Assembly, Memory appear when wanted/supported.
 
 ```
 wide (>=160 cols and >=38 lines)
@@ -142,6 +142,28 @@ value, `B` breakpoint.
 Assembly: rows are coloured by source line (splitasm style), each instruction has an `L<line>` label,
 `; file:line text` headers separate source runs, function headers mark function boundaries, and cursor/PC
 highlights go both ways (Source <-> Assembly). Missing optional DAP capabilities hide the view instead of showing a blank.
+`[a` / `]a` (paused Assembly only) load the adjoining instruction range before/after the current model; the browsed
+instruction, execution point and selected frame are kept.
+
+Exception stops: when the adapter reports one (stopped `text`/`description`, plus `exceptionInfo` if
+`supportsExceptionInfoRequest`), the Source winbar appends `type: message (details)` after `paused: <reason>`. On a
+narrow winbar it degrades details, then message, then the exception, leaving the reason. Resuming, a new stop or restart clears it.
+
+Breakpoint editor: `e` on a Breakpoints row, or the palette ("Edit breakpoint condition / hit count / log message") from Source on the cursor line, edits
+condition, hit count and log message, offering only what the adapter advertises once initialized. Cancel changes nothing, an
+empty input clears that field, disabled breakpoints stay disabled, and it is refused while run-to-cursor owns breakpoints.
+
+Data breakpoints: `B` on a Locals/Watch value row asks the adapter (`dataBreakpointInfo`) and offers only the access types it
+reports (needs `supportsDataBreakpoints`). They are listed in Breakpoints and dropped when the run ends or restarts, since
+data IDs never outlive their session.
+
+Memory inspector: `m` on a Locals/Watch/Registers row with a `memoryReference` (paused, `supportsReadMemoryRequest`)
+opens the read-only Memory view (inspector pane): one 128-byte page, exact returned base address, relative hex offsets,
+`??` for unreadable bytes. `[m` / `]m` page by signed byte offset. References are never reused across stops.
+
+js-debug: `lua/rdbg/jsdebug.lua` (installed by `lua/plugins/dap.lua` as an nvim-dap `on_config` listener) enriches
+`pwa-node`/`node` launch and attach configs with `__workspaceFolder`, `outFiles` and `resolveSourceMapLocations`
+(project root = absolute `cwd`, else nvim's cwd), so breakpoints in `.ts` files bind before launch. Keys you set are never overwritten.
 
 ### Keys
 
@@ -176,8 +198,12 @@ Tool windows, normal mode (Source is never mapped):
 | `<CR>` | Locals/Watch/Registers/Stack/Threads/Breakpoints | inspect / select frame or thread / jump |
 | `l` / `h` | Locals/Watch/Registers | expand / collapse or go to parent |
 | `s` | Locals/Watch/Registers | set value |
+| `m` | Locals/Watch/Registers | inspect memory of the row (Memory view) |
+| `[m` / `]m` | Memory | previous / next 128-byte page |
+| `B` | Locals/Watch | data breakpoint (watchpoint) on the value |
+| `[a` / `]a` | Assembly | load earlier / later instructions |
 | `i` / `e` / `d` | Watch | add / edit / delete watch |
-| `t` / `d` | Breakpoints | enable-disable / delete |
+| `t` / `d` / `e` | Breakpoints | enable-disable / delete / edit condition, hit count, log message |
 | `i` | Output (log buffer only) | type into the program; terminals keep native `i` |
 | `K` | Assembly | instruction docs (asmdoc) |
 
@@ -202,7 +228,7 @@ In the palette: type to filter; `<C-n>`/`<C-j>`/`<Down>` and `<C-k>`/`<Up>` move
 
 Instruction stepping/breakpoints, Assembly and Registers depend on adapter capabilities (`supportsSteppingGranularity`,
 `supportsDisassembleRequest`, `supportsInstructionBreakpoints`, a registers scope); when missing, the action
-is disabled with the reason in the palette (no silent fallback to source stepping). No v1 memory browser, type index, pins,
+is disabled with the reason in the palette (no silent fallback to source stepping). No type index, pins,
 visualizers, remote debugging or custom engine. CodeLLDB without a Rust plugin ("no plugin for the language rust")
 shows limited variables. JS/Python/C++ are exercised by `tests/rdbg-live/`.
 

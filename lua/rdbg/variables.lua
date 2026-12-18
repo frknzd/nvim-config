@@ -364,6 +364,91 @@ function Panel:set(row)
   return true
 end
 
+-- Data breakpoints (watchpoints). dataBreakpointInfo needs the current stop's
+-- variablesReference, so only current value rows qualify; the adapter decides
+-- (dataId = null + description). Only its reported accessTypes are offered.
+local function data_target(self, row)
+  if not current(self) then
+    return nil, "Pause and select a frame first"
+  end
+  if not row or self:row(row.line) ~= row or not row.data or row.node.value == nil or row.node.loading then
+    return nil, "Select a current value"
+  end
+  local ctx = self.session:context()
+  if not ctx.capabilities.supportsDataBreakpoints then
+    return nil, "Adapter does not support data breakpoints"
+  end
+  if row.data.parent then
+    return { variablesReference = row.data.parent, name = row.node.name }
+  end
+  if row.data.expression then
+    return { name = row.data.expression, frameId = ctx.frame.id }
+  end
+  return nil, "Value has no data breakpoint target"
+end
+
+function Panel:can_watch(row)
+  local args, reason = data_target(self, row)
+  if not args then
+    return false, reason
+  end
+  return true
+end
+
+-- add({ session, dataId, description, accessType?, canPersist? }) -> ok, reason?
+-- registers the breakpoint; rejections are reported inline on the row.
+function Panel:watchpoint(row, add)
+  local args, reason = data_target(self, row)
+  if not args then
+    return false, reason
+  end
+  local ctx, node, token = self.session:context(), row.node, {}
+  self.prompt = token
+  local function fail(message)
+    node.error = message
+    self.refresh()
+  end
+  request(self, ctx, "dataBreakpointInfo", args, function(err, body)
+    if self.prompt ~= token then
+      return
+    end
+    if err then
+      self.prompt = nil
+      return fail(err.message or "Data breakpoint unavailable")
+    end
+    if not body or type(body.dataId) ~= "string" then
+      self.prompt = nil
+      return fail(body and body.description or "Data breakpoint unavailable")
+    end
+    local access = type(body.accessTypes) == "table" and body.accessTypes or {}
+    local function choose(choice)
+      if self.prompt ~= token then
+        return
+      end
+      self.prompt = nil
+      if #access > 0 and not vim.tbl_contains(access, choice) then
+        return -- cancelled
+      end
+      local ok, why = add({
+        session = ctx.session,
+        dataId = body.dataId,
+        description = body.description or args.name,
+        accessType = choice,
+        canPersist = body.canPersist,
+      })
+      if not ok then
+        fail(why or "Data breakpoint rejected")
+      end
+    end
+    if #access > 1 then
+      vim.ui.select(access, { prompt = "Break on " .. node.name .. ": " }, choose)
+    else
+      choose(access[1])
+    end
+  end)
+  return true
+end
+
 function Panel:detach()
   if next(self.pending) then
     reset(self)

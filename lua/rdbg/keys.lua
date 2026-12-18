@@ -83,9 +83,10 @@ local tree = {
 }
 local local_keys = {
   assembly = { { "[a", "assembly.prev" }, { "]a", "assembly.next" } },
-  locals = tree,
+  locals = vim.list_extend(vim.deepcopy(tree), { { "B", "breakpoint.data" } }),
   registers = tree,
   watch = vim.list_extend(vim.deepcopy(tree), {
+    { "B", "breakpoint.data" },
     { "i", "watch.add" },
     { "e", "watch.edit" },
     { "d", "watch.delete" },
@@ -135,6 +136,7 @@ vim.list_extend(M.ids, {
   "breakpoint.enable",
   "breakpoint.delete",
   "breakpoint.edit",
+  "breakpoint.data",
 })
 
 local labels = {
@@ -609,6 +611,34 @@ function Keys:register()
       return p:edit_source(t.source.buf, t.source.line)
     end,
   })
+  -- Variables asks dataBreakpointInfo; Breakpoints owns setDataBreakpoints.
+  local data = Actions.row_action({
+    id = "breakpoint.data",
+    label = "Add data breakpoint",
+    hint = "watchpoint",
+    views = { "locals", "watch" },
+    method = "watchpoint",
+    enabled = function(_, t)
+      local bp = panel("breakpoints")
+      if not bp or type(bp.add_data) ~= "function" then
+        return false, "Breakpoints are unavailable"
+      end
+      if type(t.panel.can_watch) ~= "function" then
+        return false, "Data breakpoints are not available in this view"
+      end
+      return t.panel:can_watch(t.row)
+    end,
+  })
+  data.run = function(_, t)
+    return t.panel:watchpoint(t.row, function(spec)
+      local bp = panel("breakpoints")
+      if not bp then
+        return false, "Breakpoints are unavailable"
+      end
+      return bp:add_data(spec)
+    end)
+  end
+  add(data)
 end
 
 function Keys:_rhs(id, mode)

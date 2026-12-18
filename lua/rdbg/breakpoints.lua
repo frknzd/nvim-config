@@ -4,6 +4,7 @@
 -- through the editable Source panel. Call decorate() after Assembly renders,
 -- including when Breakpoints is hidden. Actions return ok, reason?.
 -- Source lines edit settings via edit_source(buf,line); editable_fields(ctx) guards.
+-- add_data(spec) adds a data breakpoint from variables:watchpoint(row, add).
 local api = vim.api
 local Panel = {}
 Panel.__index = Panel
@@ -101,12 +102,13 @@ local function send(self, s, run)
   for _, item in ipairs(sent) do
     if not item.disabled then
       table.insert(active, item)
-      table.insert(args.breakpoints, { instructionReference = item.address })
+      local entry = run.data and { dataId = item.dataId, accessType = item.accessType }
+      table.insert(args.breakpoints, entry or { instructionReference = item.address })
     end
   end
   run.pending, run.error = true, nil
   local function done(err, body)
-    if self.disposed or self.runs[s] ~= run then
+    if self.disposed or (run.data and self.data_runs or self.runs)[s] ~= run then
       return
     end
     run.pending = false
@@ -126,7 +128,8 @@ local function send(self, s, run)
     end
     self.refresh()
   end
-  local ok, err = pcall(s.request, s, "setInstructionBreakpoints", args, done)
+  local command = run.data and "setDataBreakpoints" or "setInstructionBreakpoints"
+  local ok, err = pcall(s.request, s, command, args, done)
   if not ok then
     done(err)
   end
@@ -183,6 +186,79 @@ function Panel:toggle_instruction(address)
   return replace(self, address, "toggle")
 end
 
+-- Data breakpoints (setDataBreakpoints) replace their own per-run list. A
+-- dataId is only valid in the session that produced it: drop the list when
+-- the run ends or restarts, and never send an ID from another session.
+local function data_key(item)
+  return (item.accessType or "") .. "|" .. item.dataId
+end
+
+local function data_replace(self, id, action, added)
+  local ctx = self.session:context()
+  if not ctx.session or (ctx.phase ~= "paused" and ctx.phase ~= "running") then
+    return false, "No running debug session"
+  end
+  if added and added.session ~= ctx.session then
+    return false, "Debug session changed; data breakpoint expired"
+  end
+  if not ctx.capabilities.supportsDataBreakpoints then
+    return false, "Adapter does not support data breakpoints"
+  end
+  local run = self.data_runs[ctx.session]
+  if not run then
+    self.serial = self.serial + 1
+    run = { items = {}, accepted = {}, prefix = "data:" .. self.serial .. ":", data = true }
+    self.data_runs[ctx.session] = run
+  end
+  local items = vim.deepcopy(run.items)
+  if action == "clear" then
+    items = {}
+  elseif added then
+    local item = {
+      dataId = added.dataId,
+      accessType = added.accessType,
+      description = added.description,
+      canPersist = added.canPersist,
+    }
+    for _, existing in ipairs(items) do
+      if data_key(existing) == data_key(item) then
+        return false, "Data breakpoint already exists"
+      end
+    end
+    table.insert(items, item)
+  else
+    local found
+    for i, item in ipairs(items) do
+      if run.prefix .. data_key(item) == id then
+        found = true
+        if action == "enable" then
+          item.disabled = not item.disabled
+          item.state = nil
+        else
+          table.remove(items, i)
+        end
+        break
+      end
+    end
+    if not found then
+      return false, "Breakpoint no longer exists"
+    end
+  end
+  run.items = items
+  send(self, ctx.session, run)
+  self.refresh()
+  return true
+end
+
+-- spec = { session, dataId, description, accessType?, canPersist? } from a
+-- dataBreakpointInfo reply in that session (see variables:watchpoint).
+function Panel:add_data(spec)
+  if type(spec) ~= "table" or type(spec.dataId) ~= "string" then
+    return false, "Value cannot be watched"
+  end
+  return data_replace(self, nil, "add", spec)
+end
+
 function Panel:clear()
   if temporary(self) then
     return false, "Run to cursor is using temporary breakpoints"
@@ -190,6 +266,13 @@ function Panel:clear()
   local run = self.runs[self.session:context().session]
   if run and (#run.items > 0 or run.pending or run.error) then
     local ok, reason = replace(self, nil, "clear")
+    if not ok then
+      return false, reason
+    end
+  end
+  local data = self.data_runs[self.session:context().session]
+  if data and (#data.items > 0 or data.pending or data.error) then
+    local ok, reason = data_replace(self, nil, "clear")
     if not ok then
       return false, reason
     end
@@ -260,7 +343,11 @@ local function rows(self)
   for _, item in ipairs(run and run.items or {}) do
     table.insert(result, { id = run.prefix .. key(item.address), address = item.address, data = item })
   end
-  return result, run
+  local data = self.data_runs[self.session:context().session]
+  for _, item in ipairs(data and data.items or {}) do
+    table.insert(result, { id = data.prefix .. data_key(item), watchpoint = true, data = item })
+  end
+  return result, run, data
 end
 
 local function resolve(self, row)
@@ -275,6 +362,9 @@ local function change(self, row, action)
   row = resolve(self, row)
   if not row then
     return false, "Breakpoint no longer exists"
+  end
+  if row.watchpoint then
+    return data_replace(self, row.id, action)
   end
   if row.address then
     return replace(self, row.address, action)
@@ -450,6 +540,9 @@ function Panel:open(row)
   if row.location then
     return self.jump_source(row.data.buf, row.location.line)
   end
+  if row.watchpoint then
+    return false, "Data breakpoints have no location"
+  end
   local asm, ctx = self.assembly, self.session:context()
   if not asm or asm.run ~= ctx.session_id or not asm:line_for_address(row.address) then
     return false, "Address outside current disassembly"
@@ -500,12 +593,14 @@ function Panel:render()
   end
   local view = api.nvim_win_call(win, vim.fn.winsaveview)
   local selected = self.rows[view.lnum]
-  local list, run = rows(self)
+  local list, run, data = rows(self)
   local lines, groups = {}, {}
   for i, row in ipairs(list) do
     local item = row.data
-    local state, group = status(item, row.address and run or nil)
-    local label = row.address or (vim.fn.fnamemodify(row.location.path, ":~:.") .. ":" .. item.line)
+    local state, group = status(item, row.address and run or row.watchpoint and data or nil)
+    local label = row.address
+      or row.watchpoint and ("data " .. item.description .. " (" .. (item.accessType or "default") .. ")")
+      or (vim.fn.fnamemodify(row.location.path, ":~:.") .. ":" .. item.line)
     local parts = {
       "[" .. state .. "]",
       label,
@@ -532,6 +627,10 @@ function Panel:render()
     groups[#lines] = "RdbgError"
   elseif run and run.pending and #run.items == 0 then
     table.insert(lines, "Clearing instruction breakpoints...")
+  end
+  if data and data.error then
+    lines[#lines + 1] = ("Data breakpoint update failed: " .. data.error .. " (retry action)"):gsub("[\r\n]", " ")
+    groups[#lines] = "RdbgError"
   end
   if #lines == 0 then
     lines[1] = "No breakpoints (F9 to add)"
@@ -570,6 +669,7 @@ function Panel:dispose()
     forget(self, item)
   end
   self.runs = {}
+  self.data_runs = {}
   if self.assembly and self.assembly.buf and api.nvim_buf_is_valid(self.assembly.buf) then
     api.nvim_buf_clear_namespace(self.assembly.buf, self.ns, 0, -1)
   end
@@ -599,6 +699,7 @@ function M.new(opts)
     listeners = {},
     serial = 0,
     runs = setmetatable({}, { __mode = "k" }),
+    data_runs = setmetatable({}, { __mode = "k" }),
   }, Panel)
   local function listen(event, fn)
     local listeners = self.dap.listeners.after[event]
@@ -609,6 +710,7 @@ function M.new(opts)
     listen(event, function(s, err)
       if event ~= "restart" or not err then
         self.runs[s] = nil
+        self.data_runs[s] = nil
         self.jump = nil
         self.refresh()
       end
@@ -621,15 +723,17 @@ function M.new(opts)
     self.refresh()
   end)
   listen("event_breakpoint", function(s, body)
-    local run, bp = self.runs[s], body.breakpoint
-    for i, item in ipairs(run and run.items or {}) do
-      if not run.pending and bp.id and item.state and item.state.id == bp.id then
-        if body.reason == "removed" then
-          table.remove(run.items, i)
-        else
-          item.state = bp
+    local bp = body.breakpoint
+    for _, run in ipairs({ self.runs[s] or {}, self.data_runs[s] or {} }) do
+      for i, item in ipairs(run.items or {}) do
+        if not run.pending and bp.id and item.state and item.state.id == bp.id then
+          if body.reason == "removed" then
+            table.remove(run.items, i)
+          else
+            item.state = bp
+          end
+          break
         end
-        break
       end
     end
     self.refresh()

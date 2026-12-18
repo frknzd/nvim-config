@@ -89,6 +89,146 @@ The nearest ancestor branch is listed first as "stack parent", so `<CR>` usually
 the point where the branch left the picked base (stack parent, `origin/HEAD`, ...); press it again
 to go back to the index.
 
+## Debugger workspace (`rdbg`)
+
+`lua/rdbg/` replaces the dap-view sidebar with a native Neovim tab built from ordinary windows
+around the real, editable source buffer. It is a UI over nvim-dap, CodeLLDB, rustaceanvim and
+LazyVim's `dap.core`; it is not a debugger engine. `lua/plugins/dap.lua` calls `require("rdbg").setup()`
+and registers `require("rdbg").keys()` as lazy.nvim keys. Specs: `lua/rdbg/CONTRACT.md`.
+
+### Prerequisites
+
+- Neovim >= 0.11 (tested on 0.13.0), nvim-dap, `rustaceanvim`, and CodeLLDB at
+  `~/.local/share/nvim/mason/bin/codelldb` (Mason). Rust targets need debug info.
+- Optional: the `disassembly` treesitter parser (`dap.lua` ensures it) and asmdoc `K` for instruction docs.
+- F-keys need a terminal that delivers them (see *Keys*). Mouse needs `mouse` enabled and a terminal that reports it.
+
+### Workspace
+
+It opens once, when a session launches, in a new tab; your editing tabs, maps and buffers are untouched.
+The first stop focuses Source unless you already focused another tool.
+Default tabs are Locals, Stack and Output; Watch, REPL, Registers, Assembly appear when wanted/supported.
+
+```
+wide (>=160 cols and >=38 lines)
++--------------------+--------------------+-----------+
+| Source (editable)  | Assembly           | Stack     |
+|  winbar: phase,    |  interleaved with  | Threads   |
+|  function, file:ln |  source, L<line>   | Breakpts  |
++--------------------+--------------------+-----------+
+| Locals / Watch / Registers              | Output    |
+|                                         | REPL      |
++-----------------------------------------+-----------+
+ right column ~24%, lower band ~30%, Source ~55% of the top-left width
+```
+
+| Size | Layout |
+| --- | --- |
+| wide (>=160x38) | as above |
+| standard (>=100x28) | Source above inspector on the left, Stack above Output on the right; Assembly shares the Source window (swap with the Assembly/Source tab) |
+| compact (else, down to 16 lines) | Source/Assembly above one tabbed tools dock (Locals, Watch, Registers, Stack, Threads, Breakpoints, Output, REPL) |
+| very short (<16 lines) | Source only; reach tools through the palette |
+
+Thresholds and proportions: `layout = { wide_columns, wide_lines, standard_columns, standard_lines, compact_lines,
+min_width, min_height, rail, lower, source }` in `lua/rdbg/options.lua` (defaults 160/38/100/28/16/26/5/0.24/0.30/0.55);
+pass as `require("rdbg").setup({ options = { layout = { ... } } })`. Native resizes survive refreshes,
+zoom, hide and size changes.
+
+Source winbar: phase/reason, function, `file:line`; an `[instruction]` badge on Assembly means stepping is per
+instruction. Tool windows have tab labels in their winbar and exactly one contextual footer (hints shorten
+before content does). Colour is always paired with a marker: `->` executing line, `^` inspected frame, `*` changed
+value, `B` breakpoint.
+
+Assembly: rows are coloured by source line (splitasm style), each instruction has an `L<line>` label,
+`; file:line text` headers separate source runs, function headers mark function boundaries, and cursor/PC
+highlights go both ways (Source <-> Assembly). Missing optional DAP capabilities hide the view instead of showing a blank.
+
+### Keys
+
+Global (normal mode; also usable from Source and every tool window):
+
+| Key | Action | Fallbacks |
+| --- | --- | --- |
+| `<F5>` | start / continue | `<leader>dc` |
+| `<S-F5>` | terminate | `<F17>` (xterm code), `<leader>dt` |
+| `<F6>` | pause a running session | |
+| `<F9>` | toggle breakpoint (source line, or instruction in Assembly) | `<leader>db` |
+| `<F10>` | step over (by instruction when Assembly is focused) | `<leader>dO` |
+| `<F11>` | step into (same granularity rule) | `<leader>di` |
+| `<S-F11>` | step out | `<F23>`, `<leader>do` |
+| `<C-F10>` | run to cursor | `<F34>`, `<leader>dC` |
+| `<leader>du` | toggle (hide/restore) workspace | |
+| `<leader>dm` | command palette (every action, its key, disabled reason; move/zoom/reset) | |
+| `<leader>d.` | return to execution point | |
+| `<leader>dj` / `<leader>dk` | inspect callee / caller frame (no execution change) | |
+| `<leader>de` | evaluate (cursor expression / visual selection) | |
+| `<leader>dr` | toggle REPL | |
+| `<leader>dD` | clear all breakpoints | |
+
+Tool windows, normal mode (Source is never mapped):
+
+| Key | Where | Action |
+| --- | --- | --- |
+| `<Tab>` / `<S-Tab>` | any tool | next / previous view in this pane |
+| `q` | any tool | hide workspace (does not stop the program) |
+| `g?` | any tool | keys for this view |
+| `<C-h/j/k/l>` | any tool, incl. REPL insert and terminal mode | move window (via `config.navigate`, so tmux panes too) |
+| `<CR>` | Locals/Watch/Registers/Stack/Threads/Breakpoints | inspect / select frame or thread / jump |
+| `l` / `h` | Locals/Watch/Registers | expand / collapse or go to parent |
+| `s` | Locals/Watch/Registers | set value |
+| `i` / `e` / `d` | Watch | add / edit / delete watch |
+| `t` / `d` | Breakpoints | enable-disable / delete |
+| `i` | Output (log buffer only) | type into the program; terminals keep native `i` |
+| `K` | Assembly | instruction docs (asmdoc) |
+
+Move, zoom and reset have no key: use the palette (`<leader>dm`), or the footer/tab clicks. Mouse equals keyboard:
+click a tab label to show that view, a disclosure triangle to expand, a frame/thread/breakpoint row to select,
+double-click to open; native drag/resize is not intercepted. Keyboard-only route from Source: `<leader>dm`
+(palette), `<C-l>`/`<C-j>` into a tool window, `<Tab>` between its views, `<C-h>`/`<C-k>` back.
+In the palette: type to filter; `<C-n>`/`<C-j>`/`<Down>` and `<C-k>`/`<Up>` move; `<CR>` runs; `<Esc>`/`<C-c>`/`q` cancel (focus is restored).
+
+### Watches, source-less frames, exit
+
+- Watches persist per project root as a JSON string array in `stdpath("state")/rdbg/<sha256(root)>.json`
+  (directory 0700), never inside the project. To remove one: focus Watch, select the root row, `d` while paused.
+  To remove all: delete that file. An unreadable/invalid file disables saving and shows its path.
+- Source-less frames (no file) show `[no source]` in Call Stack and are inspectable through Assembly and registers;
+  the editable Source window is left alone.
+- The workspace follows the focused session. When the program ends the workspace stays with a final snapshot and
+  exit status until dismissed (`q`, `<leader>du`); a hidden workspace never reopens on exit. `q`/`<leader>du`
+  only hide; the session keeps running. Stop it with `<S-F5>`/`<leader>dt`. After dismissal your layout is restored.
+
+### Capability limits
+
+Instruction stepping/breakpoints, Assembly and Registers depend on adapter capabilities (`supportsSteppingGranularity`,
+`supportsDisassembleRequest`, `supportsInstructionBreakpoints`, a registers scope); when missing, the action
+is disabled with the reason in the palette (no silent fallback to source stepping). No v1 memory browser, type index, pins,
+visualizers, remote debugging or custom engine. CodeLLDB without a Rust plugin ("no plugin for the language rust")
+shows limited variables. JS/Python/C++ are exercised by `tests/rdbg-live/`.
+
+### Troubleshooting
+
+- F-key does nothing: use the `<leader>d` fallback; for S-F5/S-F11/C-F10 the xterm codes `<F17>/<F23>/<F34>`
+  are also bound. macOS: F-keys may need `fn`, and F11 may be taken by the OS. tmux: `set -g xterm-keys on`, `extended-keys on`.
+- `<C-h/j/k/l>` leaves the REPL/terminal: ensure tmux-navigator is configured on the tmux side.
+- Nothing opens on `<leader>dc`: check `:checkhealth dap`, CodeLLDB path, and `:lua =require("rdbg").handle()`.
+- Hidden by accident: `<leader>du`. Layout wrong after resize: palette -> Reset layout.
+
+### Verification
+
+Offline (headless, no adapters; nonzero exit on failure): `sh tests/run.sh`.
+Live (real CodeLLDB, js-debug, debugpy, isolated tmux screen captures at 200x50, 120x35, 80x24):
+
+```sh
+sh tests/run.sh
+sh tests/rdbg-live/run.sh --configured [out_dir]   # summary.md, per-check logs, screens/
+```
+
+`--configured` loads the user's configuration and asserts `rdbg` comes from this checkout, so it fails when run from a
+worktree against `~/.config/nvim`. From a worktree use
+`d=$(mktemp -d); ln -s "$PWD" $d/nvim; XDG_CONFIG_HOME=$d sh tests/rdbg-live/run.sh --configured`.
+Interactive checks (F-key passthrough, mouse, tmux navigation) are listed, with status, in `tests/rdbg-live/manual.md`.
+
 ## Completion & LSP (`lsp.lua`)
 
 - **blink.cmp** handles completion *and* signature help (Noice's signature popup is disabled
@@ -133,3 +273,5 @@ Most custom work lives here.
 | `linestrip.lua` | line-length strip |
 | `clojure-completion.lua` | completion filtering and namespace discovery |
 | `structural-editing.lua` | paredit insert-mode behaviour |
+| `rdbg/*.lua` | offline rdbg modules and the composed workspace against a fake nvim-dap |
+| `rdbg-live/*.lua` | opt-in: real adapters, latency, terminal captures (`tests/rdbg-live/run.sh`) |

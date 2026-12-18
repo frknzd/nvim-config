@@ -231,13 +231,19 @@ def watches_memory():
     send("4Gm")
     page = focus("memory", "+0x00  28 00 00 00")
     base = int(re.search(r"^0x[\da-fA-F]+", page, re.M)[0], 16)
-    snap("memory")
+    wide = snap("memory")
+    assert "+0x60" in wide and "+0x70" not in wide
+    send("5G108|")  # final byte in the wide dump
+    wait(until=lambda _: rpc('col(".")') == "108")
+    resize(40, 32, "+0x7C", name="memory-narrow")
+    assert rpc('getline(".")').startswith("+0x7C") and rpc('col(".")') == "17"
+    resize(200, 50, "+0x60", name="memory-wide")
+    assert rpc('getline(".")').startswith("+0x60") and rpc('col(".")') == "108"
     for key, offset in (("]m", 128), ("[m", 0)):
         send(key)
         wait("+0x00", until=lambda s: re.search(rf"^0x0*{base+offset:x}\b", s, re.M | re.I))
         snap(f"memory-{offset}")
-    send("G")
-    wait("+0x7C")
+    wait("+0x60")
     send("F10")
     wait("Stale snapshot", "Source fixture::calculate fixture.rs:20")
     snap("memory-stale")

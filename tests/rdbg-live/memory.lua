@@ -62,7 +62,7 @@ H.run(function(t)
     end
     local lines = page("memory view", ref)
     -- i32 40 little-endian.
-    assert(lines[2]:find("^%+0x00  28 00 00 00  |%(%.%.%.|$"), lines[2])
+    assert(lines[2]:find("^%+0x00  28 00 00 00  .*|%(%.%.%..*|$"), lines[2])
     print("m -> " .. lines[1] .. " | " .. lines[2])
 
     -- ]m pages forward by 128 bytes from the same reference.

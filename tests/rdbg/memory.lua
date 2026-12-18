@@ -81,6 +81,13 @@ H.run(function()
     return req
   end
 
+  local function resize(width)
+    vim.o.columns = width
+    api.nvim_exec_autocmds("WinResized", {})
+    controller:flush()
+    H.eq(width, api.nvim_win_get_width(0))
+  end
+  vim.o.columns = 40
   show("locals")
   assert(not actions:dispatch("memory.inspect", { line = 2 }))
   ctx.capabilities.supportsReadMemoryRequest = true
@@ -111,6 +118,13 @@ H.run(function()
   show("memory")
   H.eq(3, api.nvim_win_get_cursor(0)[1])
   H.eq(1, #requests, "cached on reattach")
+  resize(150)
+  assert(text():find("41 00 0A FF  7E ?? ??", 1, true) and text():find("|A...~??|", 1, true))
+  H.eq({ 2, 20 }, api.nvim_win_get_cursor(0), "byte four in wide hex")
+  api.nvim_win_set_cursor(0, { 2, 118 }) -- ASCII byte six
+  resize(40)
+  H.eq({ 3, 23 }, api.nvim_win_get_cursor(0), "unreadable byte in narrow ASCII")
+  H.eq(1, #requests, "resize uses decoded page")
 
   local old = page("previous", -128)
   local latest = page("next", 0)
@@ -120,6 +134,19 @@ H.run(function()
   render()
   assert(text():find("18446744073709551615", 1, true) and text():find("?? ?? ?? ??", 1, true))
   H.eq(34, api.nvim_buf_line_count(0), "bounded wholly unreadable page")
+  api.nvim_win_set_cursor(0, { 33, 16 })
+  resize(145)
+  H.eq(6, api.nvim_buf_line_count(0))
+  H.eq(145, #api.nvim_get_current_line())
+  H.eq({ 5, 107 }, api.nvim_win_get_cursor(0), "last byte")
+  H.eq(96, panels.memory:row(5).data.offset)
+  resize(144)
+  H.eq(10, api.nvim_buf_line_count(0))
+  H.eq(112, panels.memory:row(9).data.offset)
+  resize(43)
+  H.eq(18, api.nvim_buf_line_count(0))
+  H.eq(120, panels.memory:row(17).data.offset)
+  H.eq(3, #requests)
   page("next", 128).reply(nil, { address = address, data = "!!!!" })
   render()
   assert(text():find("Invalid"))
@@ -140,18 +167,28 @@ H.run(function()
   hidden.reply(nil, { address = "late" })
   render()
   assert(text():find("|A|", 1, true))
+  api.nvim_win_set_cursor(0, { 2, 7 })
+  ctx.generation = 2
+  render()
+  resize(150)
+  assert(text():find("Stale snapshot") and text():find("|A|", 1, true))
+  H.eq({ 3, 7 }, api.nvim_win_get_cursor(0))
+  assert(not panels.memory:row(3) and not actions:dispatch("memory.next"))
+  H.eq(register, requests[#requests], "no reads when reflowing stale memory")
+  panels.memory:inspect(ctx, address)
+  render()
   ctx.capabilities.supportsReadMemoryRequest = false
   assert(not actions:dispatch("memory.next"))
   ctx.capabilities.supportsReadMemoryRequest = true
   assert(actions:dispatch("memory.next"))
   render()
   local stale = requests[#requests]
-  ctx.generation = 2
+  ctx.generation = 3
   stale.reply(nil, { address = "late" })
   render()
   assert(not text():find("late") and not actions:dispatch("memory.next"))
   show("locals")
-  ctx.generation = 3
+  ctx.generation = 4
   assert(not actions:dispatch("memory.inspect", { line = 2 }), "previous frame still on screen")
   ctx.phase = "running"
   render()

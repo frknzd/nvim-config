@@ -52,7 +52,7 @@ def launch():
 def focus(view, *texts):
     def focused(screen):
         return (
-            re.findall(r"▶([a-z]+)", screen.lower()) == [view]
+            re.search(r"▎. " + ("(?:bre|bps)" if view == "breakpoints" else view[:3]), screen.lower())
             and screen.count("[F10/F11: instruction]") == int(view == "assembly")
             and rpc("luaeval(\"require('rdbg').handle().layout:active()\")") == view
         )
@@ -70,7 +70,7 @@ def hint(view, *texts):
             rpc(refresh)
         time.sleep(1.2)  # lualine's own 1s timer refreshes too
         text = wait(*texts)
-        rows.append([r for r in text.splitlines() if " · " in r])
+        rows.append([r for r in text.splitlines() if " more" in r and " · " in r])
         assert "NORMAL" not in text and "INSERT" not in text, text
     width = int(rpc("&columns"))
     assert len(rows[0]) == 1 and rows[0] == rows[1], rows
@@ -117,17 +117,17 @@ def still(view, line):
 def layouts():
     focus("source", "->L19", "fixture::calculate:", "rdbg start", "+ record")
     wide = snap("200x50")
-    assert re.search(r"\[F10/F11: line\] ▶Source .*│ Assembly .*│ Stack", wide)
+    assert re.search(r"▎. Source \[F10/F11: line\] +paused: breakpoint #1 · fixture::calculate:19 │▎. Assembly .*│▎. Stack", wide)
     assert "│->^ fixture::calculate fixture.rs:19" in wide
-    assert "│ Output  REPL" in wide and ":>" not in wide
+    assert "│▎ Output   REPL" in wide and ":>" not in wide
     assert highlight("200x50", "L17 0x")[1] != highlight("200x50", "L18 0x")[1]
     assert highlight("200x50", "L17 0x", 4)[0] != highlight("200x50", "L18 0x", 4)[0]
     pc, asm = cursor("source"), cursor("assembly")
     assert (pc, asm) == (19, int(rpc("luaeval(\"require('rdbg').handle().panels.assembly:pc_line()\")")))
     # Native 'splitkeep' clamping must not move the paused row (nor hide it).
-    resize(120, 32, "Source  Assembly", "Stack", "Output", "│rdbg start", "BREAK HERE")
+    resize(120, 32, "Source   Assembly", "Stack", "Output", "│rdbg start", "BREAK HERE")
     assert cursor("source") == 19
-    resize(80, 24, "Memory  Stack", "Breakpoints  Output  REPL", "BREAK HERE")
+    resize(80, 24, "Mem   Stack", "BPs   Output   REPL", "BREAK HERE")
     assert cursor("source") == 19
     hint("source", "<F10> Step over", "<F11> Step into")
     palette("Show Assembly")
@@ -137,7 +137,7 @@ def layouts():
     click("Assembly ")
     focus("assembly")
     send(" dm")
-    wait("Debug Palette", until=lambda s: "▶Assembly" not in s and "[F10/F11: instruction]" not in s)
+    wait("Debug Palette", until=lambda s: "[F10/F11: instruction]" not in s)
     send("Escape")
     focus("assembly")
     snap("compact-assembly")
@@ -159,7 +159,7 @@ def layouts():
     snap("short-palette")
     send("Escape")
     focus("source")
-    resize(200, 50, "->L19", "Stack  Threads", "+ record", name="wide-again")
+    resize(200, 50, "->L19", "Stack   Threads", "+ record", name="wide-again")
     focus("source", "[F10/F11: line]")
     assert (cursor("source"), cursor("assembly")) == (pc, asm)
     # A browsed row keeps its identity and focus through every reflow.
@@ -240,9 +240,9 @@ def navigation():
     assert int(rpc("g:rdbg_ui_opens")) == opens + 2
     send("h")
     wait("+ record")
-    click("Stack  Threads")
+    click("Stack   Threads")
     click("fixture::report fixture.rs:41", count=2)
-    focus("stack", "[F10/F11: line]", "inspecting", "^ fixture::report")
+    focus("stack", "inspecting · fixture::report:41", "^ fixture::report")
     assert rpc("mode()") == "n" and int(rpc("g:rdbg_ui_opens")) == opens + 3
     snap("caller")
     send(" dk")
@@ -278,10 +278,10 @@ def navigation():
     send("navigation")
     wait("> navigation (Stack")
     send("Enter")
-    wait("Watch  Stack  Threads")
+    wait("Watch   Stack   Threads")
     snap("moved")
     palette("Reset layout")
-    focus("watch", "Locals ▶Watch")
+    focus("watch", "Locals ▎ Watch")
     palette("Zoom")
     wait("No watches", until=lambda s: "Assembly" not in s)
     snap("zoom")
@@ -336,7 +336,7 @@ def watches_memory():
         snap(f"memory-{offset}")
     wait("+0x60")
     send("F10")
-    wait("Stale snapshot", "Source fixture::calculate fixture.rs:20")
+    wait("Stale snapshot", "· fixture::calculate:20")
     snap("memory-stale")
     send("Tab")
     focus("locals", "* 42")
@@ -373,7 +373,7 @@ def breakpoints():
     wait("if total == 40")
     snap("condition")
     send("F5")
-    wait("paused: data breakpoint", "Source fixture::calculate", "* 45")
+    wait("paused: data breakpoint", "· fixture::calculate", "* 45")
     snap("write-stop")
     send("2Gd")
     wait(until=lambda s: "[enabled] write total" not in s)
@@ -391,7 +391,7 @@ def execution():
         if target >= 29:
             send(f"{target}G")
         send(key)
-        wait(f"Source fixture::calculate fixture.rs:{target}")
+        wait(f"· fixture::calculate:{target}")
         snap(f"step-{target}")
     for line, field, value in ((33, "Log message", "rdbg-trace"), (35, "Hit count", "1")):
         send(f"{line}G")
@@ -406,13 +406,13 @@ def execution():
         focus("source", f"fixture.rs:{line} ")
     snap("log-and-hit")
     send("F5")
-    wait("Source fixture::calculate fixture.rs:35", "35 hits 1", "│    rdbg-trace")
+    wait("· fixture::calculate:35", "35 hits 1", "│    rdbg-trace")
     snap("hit-stop")
     send("35G", "F9")
     wait(until=lambda s: "35 hits 1" not in s)
     send("S-F11")
-    wait("Source fixture::report fixture.rs:41")
-    click("Output  REPL")
+    wait("· fixture::report:41")
+    click("Output")
     focus("output", "│rdbg start")
     send("F5")
     wait("running", "rdbg input?")
@@ -440,7 +440,7 @@ def execution():
         resize(width, height, "│hel", name=f"stdin-{width}")
         assert rpc("mode()") == "t"
     send("lo", "Enter", "C-\\", "C-n")
-    wait("received: hello", "Program exited (0)", "Program: 0  [Process]: helper", "[Process exited ")
+    wait("received: hello", "Program exited (0)", "Program: 0  Job: helper", "[Process exited ")
     assert "│rdbg start" in snap("exit")
     send("q")
     wait("KEEP THIS", until=lambda s: "Assembly" not in s)
@@ -487,7 +487,7 @@ def test():
             wait(until=lambda s: re.search(r"^  total +40 ", s, re.M))
             snap("restart")
         send(" do")
-        wait("Source fixture::report fixture.rs:41")
+        wait("· fixture::report:41")
         send(terminate)
         wait("disconnected")
         snap(terminate.strip())
@@ -519,7 +519,7 @@ def test():
     send("i")
     wait(until=lambda _: rpc("mode()") == "t")
     send("fail", "Enter", "C-\\", "C-n")
-    wait("received: fail", "Program exited (7)", "Program: 7  [Process]: helper", "[Process exited ")
+    wait("received: fail", "Program exited (7)", "Program: 7  Job: helper", "[Process exited ")
     snap("exit-failure")
 
 

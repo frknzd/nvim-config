@@ -15,18 +15,19 @@ local defaults = {
   repl = "console",
 }
 local labels = {
-  source = "Source",
-  assembly = "Assembly",
-  locals = "Locals",
-  watch = "Watch",
-  registers = "Registers",
-  memory = "Memory",
-  stack = "Stack",
-  threads = "Threads",
-  breakpoints = "Breakpoints",
-  output = "Output",
-  repl = "REPL",
+  source = " Source",
+  assembly = " Assembly",
+  locals = " Locals",
+  watch = " Watch",
+  registers = " Registers",
+  memory = " Memory",
+  stack = " Stack",
+  threads = " Threads",
+  breakpoints = " Breakpoints",
+  output = " Output",
+  repl = " REPL",
 }
+local short = { registers = " Regs", memory = " Mem", threads = " Thr", breakpoints = " BPs" }
 local order = { "code", "asm", "inspector", "tools", "navigation", "console" }
 local Layout = {}
 Layout.__index = Layout
@@ -248,72 +249,89 @@ function Layout:_bars()
   local active = self:active()
   local panes = self:panes()
   local status_win = self:win("source") or self:win("assembly") or self.windows[panes[1]]
+  local changed = false
   for _, id in ipairs(panes) do
     local group, win = self.groups[id], self.windows[id]
     local width = api.nvim_win_get_width(win)
     local selected = group.selected
+    local function label(view)
+      return id == "tools" and width < 96 and short[view] or labels[view]
+    end
     local function tab(view)
       local hl = view == selected and "RdbgTabActive" or "RdbgTabInactive"
       local index = vim.fn.index(views, view) + 1
-      local marker = view == active and "▶" or " "
-      return ("%%#%s#%%%d@v:lua.%s@%s%s %%T%%*"):format(hl, index, self.callback, marker, labels[view])
+      local marker = view == selected and "▎" or " "
+      return ("%%#%s#%%%d@v:lua.%s@%s%s %%T%%*"):format(hl, index, self.callback, marker, label(view))
     end
     local bar, used = "", 0
     for _, view in ipairs(group.tabs) do
       bar = bar .. tab(view)
-      used = used + #labels[view] + 2
+      used = used + vim.fn.strdisplaywidth(label(view)) + 2
     end
     local ctx = self.ctx
-    local info = status(ctx)
-    for level = 1, 3 do
-      if not ctx.exception or used + vim.fn.strdisplaywidth(info) + 1 <= width then
-        break
-      end
-      info = status(ctx, level)
-    end
     local helper = selected == "output" and ctx.terminal_helper
+    local info = win == status_win and status(ctx, 3) or ""
     if helper then
-      info = "Program: " .. (ctx.exit_code or "?") .. "  [Process]: helper"
+      info = "Program: " .. (ctx.exit_code or "?") .. "  Job: helper"
     end
-    local needs_status = selected == "source" or selected == "assembly" or helper
-    if used > width or (needs_status and used + vim.fn.strdisplaywidth(info) + 1 > width) then
-      bar = tab(selected) .. (#group.tabs > 1 and "+" or "")
-      used = #labels[selected] + 2 + (#group.tabs > 1 and 1 or 0)
+    if used + (info ~= "" and vim.fn.strdisplaywidth(info) + 2 or 0) > width then
+      local more = #group.tabs > 1 and "+" or ""
+      bar = tab(selected) .. more
+      used = vim.fn.strdisplaywidth(label(selected)) + 2 + #more
+    end
+    local room = width - used
+    local function fits(text)
+      return vim.fn.strdisplaywidth(text) + 2 <= room
     end
     if helper then
-      if used + #info + 1 > width then
-        info = "Program: " .. (ctx.exit_code or "?") .. "  Job: helper"
+      local full = "Program: " .. (ctx.exit_code or "?") .. "  [Process]: helper"
+      if fits(full) then
+        info = full
       end
-      bar = bar .. "%=" .. escape(info) .. " "
-    elseif selected == "source" then
-      if used + vim.fn.strdisplaywidth(info) + 1 > width and ctx.reason then
+    elseif win == status_win then
+      if ctx.exception then
+        for level = 0, 2 do
+          local summary = status(ctx, level)
+          if fits(summary) then
+            info = summary
+            break
+          end
+        end
+      end
+      if not fits(info) and ctx.reason then
         info = status(vim.tbl_extend("force", ctx, { reason = false }))
       end
+    end
+    local hint = ""
+    if selected == active and (selected == "source" or selected == "assembly") then
+      local reserved = info ~= "" and vim.fn.strdisplaywidth(info) + 2 or 0
+      hint = step_hint(ctx, selected, room - reserved)
+      room = room - #hint
+    end
+    if win == status_win and not helper then
       local frame = ctx.frame or ctx.stopped_frame or {}
       local file = frame.source or {}
-      local location = file.name or (file.path and vim.fn.fnamemodify(file.path, ":t")) or ""
-      if frame.line then
-        location = location .. ":" .. frame.line
-      end
-      local detail = (frame.name or "") .. " " .. location
-      local room = width - used - vim.fn.strdisplaywidth(info .. " " .. detail)
-      local hint = selected == active and step_hint(ctx, selected, room) or ""
-      bar = escape(info) .. " " .. hint .. bar .. "%<" .. escape(detail)
-    else
-      local room = width - used
-      local status_width = vim.fn.strdisplaywidth(info) + 2
-      if win == status_win and not code and status_width <= room then
-        room = room - status_width
-      end
-      local hint = selected == active and step_hint(ctx, selected, room) or ""
-      bar = bar .. hint
-      if win == status_win and used + #hint + status_width <= width then
-        bar = bar .. "%=" .. escape(info) .. " "
+      local name = frame.name or file.name or (file.path and vim.fn.fnamemodify(file.path, ":t"))
+      if name then
+        local detail = info .. " · " .. name:gsub("%c", " ") .. (frame.line and ":" .. frame.line or "")
+        if fits(detail) then
+          info = detail
+        end
       end
     end
+    local pill = ""
+    if info ~= "" and fits(info) then
+      pill = "%=%#RdbgStatus# " .. escape(info) .. " %*"
+    end
+    bar = bar .. hint .. pill
     if vim.wo[win].winbar ~= bar then
       vim.wo[win].winbar = bar
+      changed = true
     end
+  end
+  -- Session teardown can update bars without a following screen flush.
+  if changed and not vim.in_fast_event() then
+    vim.cmd("redrawstatus!")
   end
 end
 
@@ -419,6 +437,13 @@ function Layout:_key(ids)
   return table.concat(ids, "/") .. ":" .. self.columns .. "x" .. self.lines
 end
 
+local function separators()
+  vim.opt_local.fillchars:append({
+    vert = "│", horiz = "─", horizup = "─", horizdown = "─",
+    vertleft = "│", vertright = "│", verthoriz = "│", eob = " ",
+  })
+end
+
 function Layout:_build(groups, anchor)
   local ids = {}
   for _, id in ipairs(order) do
@@ -461,6 +486,9 @@ function Layout:_build(groups, anchor)
   end
   if groups.code and groups.asm then
     windows.asm = split(anchor, "asm", "right", 1 - opts.source)
+  end
+  for _, win in pairs(windows) do
+    api.nvim_win_call(win, separators)
   end
   self.windows = windows
 end
@@ -772,6 +800,12 @@ function M.new(opts)
     if self:visible() then
       self:_bars()
       self:_notify()
+    end
+  end)
+  -- Neovim restores per-buffer window options when a panel replaces scratch.
+  on("BufWinEnter", function()
+    if self:active() then
+      separators()
     end
   end)
   on("SafeState", function()

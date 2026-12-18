@@ -338,7 +338,7 @@ H.run(function()
     run = function() end,
   })
   actions:register({
-    id = "custom.escaped_enabled",
+    id = "memory.inspect",
     label = "Safe %{ok}\n100%",
     hint = "%{ok}\n100%",
     keys = { "Y" },
@@ -417,6 +417,8 @@ H.run(function()
   -- Check wide footer contains escaped %{ok} 100% literally when evaluated
   local wide_footer = controls:footer(240)
   assert(wide_footer:find("l expand", 1, true), "wide footer has local action")
+  assert(vim.endswith(wide_footer, "g? more"), wide_footer)
+  H.eq(6, #vim.split(wide_footer, " · ", { plain = true }), "five hints plus help")
   assert(wide_footer:find("Y %{ok} 100%", 1, true), "escaped user text sanitized cleanly")
   assert(not wide_footer:find("\n", 1, true), "footer strips newlines")
   local escaped_eval = api.nvim_eval_statusline((wide_footer:gsub("%%", "%%%%")), { winid = locals_win }).str
@@ -786,6 +788,7 @@ H.run(function()
   end, "focus restored after :close on palette")
   layout:show_view("source")
   assert(vim.wo[layout:win("source")][0].statusline ~= "", "footer still updates after palette :close")
+  assert(vim.endswith(controls:footer(240), "<leader>dp more"), "Source uses its mapped palette shortcut")
   H.eq("", vim.wo[layout:win("locals")][0].statusline, "old pane footer cleared after palette :close")
 
   local chelp = controls:help()

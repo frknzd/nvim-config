@@ -80,13 +80,14 @@ H.run(function()
     end
     return result
   end
+  local original_fill = { vim.go.fillchars, vim.wo[origin].fillchars }
   local session = {}
   local start = { phase = "starting", session = session, session_id = 9 }
   layout:update(start, "session")
   check(5)
   H.eq("source", layout:active())
   H.eq({ "code", "asm", "inspector", "navigation", "console" }, layout:panes())
-  H.eq({ { 82, 32 }, { 68, 32 }, { 151, 14 }, { 48, 32 }, { 48, 14 } }, sizes())
+  H.eq({ { 90, 32 }, { 60, 32 }, { 151, 14 }, { 48, 32 }, { 48, 14 } }, sizes())
   local source_win = layout:win("source")
   api.nvim_win_set_cursor(source_win, { 80, 3 })
   vim.cmd("normal! zt")
@@ -100,18 +101,21 @@ H.run(function()
   local function bar(win)
     return api.nvim_eval_statusline(vim.wo[win].winbar, { winid = win, use_winbar = true }).str
   end
-  assert(bar(source_win):find("paused: %{halt} #9", 1, true))
+  assert(vim.wo[source_win].winbar:find("%=%#RdbgStatus#", 1, true))
+  assert(bar(source_win):find("paused: %{halt} #9 · %{oops} fn:80 ", 1, true))
+  assert(vim.wo[source_win].fillchars:find("vert:│", 1, true))
+  H.eq(original_fill, { vim.go.fillchars, vim.wo[origin].fillchars }, "separators stay local")
+  assert(bar(layout:win("locals")):find("▎ Locals   Watch", 1, true))
   assert(not bar(layout:win("locals")):find("paused"), "show session status only once")
-  assert(bar(source_win):find("%{oops} fn 100%.rs:80", 1, true))
   H.eq(resized, sizes(), "manual sizing on stop")
   local asm_win = layout:win("assembly")
-  assert(bar(source_win):find("▶Source", 1, true))
+  assert(bar(source_win):find("▎ Source", 1, true))
   assert(not bar(asm_win):find("instruction"))
   api.nvim_set_current_win(asm_win)
   session.stopped_thread_id = 1
   paused.capabilities = { supportsDisassembleRequest = true }
   layout:update(paused, "data")
-  assert(bar(asm_win):find("▶Assembly", 1, true))
+  assert(bar(asm_win):find("▎ Assembly", 1, true))
   assert(not bar(asm_win):find("instruction"), "unsupported step")
   paused.capabilities.supportsSteppingGranularity = true
   layout:update(paused, "data")

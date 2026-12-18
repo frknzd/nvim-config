@@ -19,6 +19,7 @@ local function styles()
   for _, name in ipairs({
     "TabActive", "TabInactive", "Source", "PC", "Changed", "Type", "Selected",
     "BreakpointDisabled", "BreakpointPending", "BreakpointRejected", "Exit", "Error",
+    "FrameSelected", "Dim", "Header", "Status",
   }) do
     local group = hl("Rdbg" .. name)
     groups[name] = group
@@ -33,6 +34,8 @@ local function styles()
   assert(groups.TabActive.underline and groups.TabActive.bold and not groups.TabInactive.bold)
   assert(groups.PC.bg and groups.Selected.bg and groups.PC.bg ~= groups.Selected.bg)
   assert(groups.Changed.bold and groups.Type.italic)
+  assert(groups.Header.bold and groups.Header.underline and groups.Status.bg)
+  assert(groups.PC.fg ~= groups.FrameSelected.fg and groups.PC.fg ~= groups.Changed.fg)
   assert(groups.BreakpointDisabled.strikethrough and groups.BreakpointPending.italic)
   assert(groups.BreakpointRejected.underline and groups.Error.bold and groups.Exit.italic)
   assert(hl("DapStoppedLine").bg and hl("NvimDapVirtualTextChanged").italic)

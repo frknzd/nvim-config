@@ -727,10 +727,13 @@ hl.RenderMarkdownError = { fg = c.error }
 hl.RdbgTabActive = { fg = c.focus, bg = c.bg1, bold = true, underline = true }
 hl.RdbgTabInactive = { fg = c.fg_muted, bg = c.bg0 }
 hl.RdbgSource = { bg = c.bg1 }
--- Assembly uses the same group for each line and its inline -> or ^ marker.
-hl.RdbgPC = { fg = c.hint, bg = c.info_bg, bold = true }
+hl.RdbgPC = { fg = c.yellow, bg = c.yellow_bg, bold = true }
+hl.RdbgFrameSelected = { fg = c.green, bg = c.green_bg, bold = true }
+hl.RdbgDim = { fg = c.fg_muted }
+hl.RdbgHeader = { fg = c.fg_sub, bold = true, underline = true }
+hl.RdbgStatus = { fg = c.yellow, bg = c.yellow_bg, bold = true }
 hl.RdbgSelected = { fg = c.focus, bg = c.bg2, bold = true }
-hl.RdbgChanged = { fg = c.changed, bg = c.yellow_bg, bold = true }
+hl.RdbgChanged = { fg = c.orange, bg = c.red_bg, bold = true }
 hl.RdbgType = { fg = c.fg_muted, italic = true }
 hl.RdbgBreakpointDisabled = { fg = c.fg_muted, strikethrough = true }
 hl.RdbgBreakpointPending = { fg = c.warning, italic = true }

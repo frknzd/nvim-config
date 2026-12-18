@@ -11,7 +11,7 @@ function M.layout(options)
     min_height = 5,
     rail = 0.24,
     lower = 0.30,
-    source = 0.55,
+    source = 0.6, -- share of the non-rail width; leaves Assembly ~60 cols at 200
   }, (options or {}).layout or {})
 end
 

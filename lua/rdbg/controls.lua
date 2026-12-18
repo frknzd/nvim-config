@@ -323,28 +323,43 @@ function Controls:footer(width)
   end
   local ctx = get_ctx(self)
   local entries = self:_collect_entries(ctx, target)
-  local items = {}
+  -- Source keeps native mappings, so point to the global palette there.
+  local more_id = target.view == "source" and "palette" or "help"
+  local items, more = {}, nil
   for _, entry in ipairs(entries) do
-    if entry.enabled and not vim.startswith(entry.id, "view.") then
-      local key = entry.keys[1] and clean(entry.keys[1]) or ""
-      local text = key ~= "" and (key .. " " .. entry.hint) or entry.hint
-      table.insert(items, { text = text, key = key })
+    if entry.enabled and entry.keys[1] and not vim.startswith(entry.id, "view.") then
+      local key = clean(entry.keys[1])
+      if entry.id == more_id then
+        more = key .. " more"
+      elseif entry.id ~= "palette" and entry.id ~= "help"
+        and not (target.view == "source" and entry.id == "workspace.hide") then
+        table.insert(items, { text = key .. " " .. entry.hint, key = key })
+      end
     end
   end
   if #items == 0 then
-    return ""
+    return fit(more or "", width)
   end
   local sep = " · "
   local sep_w = vim.fn.strdisplaywidth(sep)
   local chosen = {}
-  local used = 0
+  local used = more and (vim.fn.strdisplaywidth(more) + sep_w) or 0
+  if used + vim.fn.strdisplaywidth(items[1].text) > width then
+    more, used = nil, 0
+  end
   for _, item in ipairs(items) do
     local w = vim.fn.strdisplaywidth(item.text)
     local need = #chosen > 0 and (sep_w + w) or w
     if used + need <= width then
       table.insert(chosen, item.text)
       used = used + need
+      if #chosen == 5 then
+        break
+      end
     end
+  end
+  if more then
+    table.insert(chosen, more)
   end
   if #chosen > 0 then
     return table.concat(chosen, sep)

@@ -337,6 +337,22 @@ function Panel:_save()
   end
 end
 
+-- Neovim shrinks the rightmost split before VimResized. Even a moment
+-- at one column can permanently truncate the terminal's existing lines.
+-- Unlike the options in winopts, winfixwidth follows the window, not the buffer.
+function Panel:_protect_width(term)
+  local win = self.win
+  if term and not vim.wo[win].winfixwidth then
+    vim.wo[win].winfixwidth = true
+    self.fixed_width = true
+  elseif not term and self.fixed_width then
+    if api.nvim_win_is_valid(win) then
+      vim.wo[win].winfixwidth = false
+    end
+    self.fixed_width = nil
+  end
+end
+
 function Panel:_bind(r)
   local term = r and self:_term(r)
   local target = term or (r and self:_log(r)) or self.placeholder
@@ -351,6 +367,7 @@ function Panel:_bind(r)
   if api.nvim_win_get_buf(win) ~= target then
     api.nvim_win_set_buf(win, target)
   end
+  self:_protect_width(term)
   winopts(win, term and { list = false, spell = false } or nil)
   if r and not term then
     local total = api.nvim_buf_line_count(target)
@@ -376,6 +393,7 @@ end
 
 function Panel:detach()
   self:_save()
+  self:_protect_width(nil)
   local r = self.shown
   self.win, self.bound = nil, nil
   if r and valid(r.buf) then

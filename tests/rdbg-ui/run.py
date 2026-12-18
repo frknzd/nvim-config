@@ -82,7 +82,7 @@ def layouts():
     assert "│ Output  REPL" in wide and ":>" not in wide
     assert highlight("200x50", "L17 0x")[1] != highlight("200x50", "L18 0x")[1]
     assert highlight("200x50", "L17 0x", 4)[0] != highlight("200x50", "L18 0x", 4)[0]
-    resize(120, 32, "Source  Assembly", "Stack", "Output")
+    resize(120, 32, "Source  Assembly", "Stack", "Output", "│rdbg start")
     resize(80, 24, "Memory  Stack", "Breakpoints  Output  REPL")
     focus("source")
     click("Assembly ")
@@ -97,6 +97,8 @@ def layouts():
     for view in ("watch", "registers", "memory", "stack", "threads", "breakpoints", "output", "repl", "locals"):
         send("Tab")
         focus(view)
+        if view == "output":
+            wait("rdbg start")
     send("C-k")
     focus("assembly")
     click("Source ")
@@ -340,7 +342,7 @@ def execution():
     send("S-F11")
     wait("Source fixture::report fixture.rs:41")
     click("Output  REPL")
-    focus("output", "│rdbg")
+    focus("output", "│rdbg start")
     send("F5")
     wait("running", "rdbg input?")
     send("F6")
@@ -361,9 +363,13 @@ def execution():
     focus("output")
     send("i")
     wait(until=lambda _: rpc("mode()") == "t")
-    send("hello", "Enter", "C-\\", "C-n")
+    send("hel")
+    for width, height in ((120, 32), (200, 50)):
+        resize(width, height, "│hel", name=f"stdin-{width}")
+        assert rpc("mode()") == "t"
+    send("lo", "Enter", "C-\\", "C-n")
     wait("received: hello", "Program exited (0)", "Program: 0  [Process]: helper", "[Process exited ")
-    snap("exit")
+    assert "│rdbg start" in snap("exit")
     send("q")
     wait("KEEP THIS", until=lambda s: "Assembly" not in s)
 

@@ -97,6 +97,8 @@ return {
       },
     },
     opts = {
+      -- Don't show vim marks (`ma`, `mj`, ...) in the gutter; only signs.
+      statuscolumn = { left = { "sign" } },
       -- snacks writes ~/.cache/nvim/lazygit-theme.yml by resolving these
       -- highlight groups; the LazyGit* ones are defined in
       -- colors/groove.lua. Explicit roles keep git UI independent of syntax.

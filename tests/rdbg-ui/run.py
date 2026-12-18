@@ -511,6 +511,9 @@ def test():
     send("F5")
     if "1. rdbg-ui" in wait(until=lambda s: "1. rdbg-ui" in s or "running" in s):
         send("Enter")
+    # The launch auto-shows the workspace and moves focus there. A palette key
+    # sequence sent before that lands mid-switch and is lost (nvim-wbu).
+    wait(until=lambda _: rpc('luaeval("require(\'rdbg\').handle().layout:active() ~= nil")') == "true")
     palette("Show Output")
     focus("output", "rdbg input?")
     send("i")

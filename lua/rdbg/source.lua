@@ -32,6 +32,7 @@ local function mark(self, loc, group, text)
   if loc and loc.path == self.path and loc.line <= api.nvim_buf_line_count(self.buf) then
     api.nvim_buf_set_extmark(self.buf, self.ns, loc.line - 1, 0, {
       line_hl_group = group,
+      priority = 100, -- keep PC and selection above cursor sync
       virt_text = { { text, group } },
     })
   end

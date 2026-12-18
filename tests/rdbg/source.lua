@@ -79,6 +79,7 @@ H.run(function()
         { address = "0x15", instruction = "nop", location = { path = other }, line = 3 },
         { address = "0x16", instruction = "ret", location = top.source, line = 6 },
         { address = "0x17", instruction = "ret", line = 99 },
+        { address = "0x18", instruction = "nop", line = 2 },
       },
     })
     f:deliver()
@@ -91,6 +92,14 @@ H.run(function()
     api.nvim_win_set_cursor(panel.win, { row, 0 })
     api.nvim_exec_autocmds("CursorMoved", {})
     H.eq(panel.win, api.nvim_get_current_win())
+  end
+  local function highlights(buffer)
+    local rows = {}
+    for _, mark in ipairs(api.nvim_buf_get_extmarks(buffer, sync.ns, 0, -1, { details = true })) do
+      H.eq("RdbgSource", mark[4].line_hl_group)
+      table.insert(rows, mark[2] + 1)
+    end
+    return rows
   end
   local function pos(panel)
     return api.nvim_win_get_cursor(panel.win)[1]
@@ -108,15 +117,26 @@ H.run(function()
   moved(source, 4) -- before the adapter reply
   reply()
   H.eq(6, pos(asm))
+  H.eq({ 6, 7 }, highlights(asm.buf), "pending source intent applied to whole group")
   moved(source, 2)
   H.eq(4, pos(asm), "PC wins over other matches")
+  H.eq({ 3, 4, 15 }, highlights(asm.buf), "include noncontiguous instructions")
+  H.eq({ 2 }, highlights(buf))
+  H.eq(vim.fn.sort({ source.win, asm.win }), vim.fn.sort(api.nvim__ns_get(sync.ns).wins))
+  moved(asm, 14) -- second header for main.rs:2
+  H.eq({ 3, 4, 15 }, highlights(asm.buf))
+  H.eq({ 2 }, highlights(buf))
   moved(asm, 9)
+  H.eq({}, highlights(buf), "old source buffer cleared")
+  H.eq({ 9 }, highlights(asm.buf))
   H.eq(other, api.nvim_buf_get_name(source.buf))
   H.eq(3, pos(source))
   H.eq(1, #api.nvim_buf_get_extmarks(source.buf, sync.ns, 0, -1, {}))
   moved(asm, 13)
   H.eq(other, api.nvim_buf_get_name(source.buf), "out-of-range line does not switch file")
   moved(asm, 1)
+  H.eq({}, highlights(asm.buf))
+  H.eq({}, highlights(source.buf))
   H.eq(3, pos(source), "unmapped instruction")
   moved(asm, 11)
   H.eq(buf, source.buf)
@@ -124,6 +144,8 @@ H.run(function()
   H.eq(7, pos(asm), "nearest match")
   moved(source, 5)
   H.eq(7, pos(asm), "unmapped source line")
+  H.eq({}, highlights(asm.buf))
+  H.eq({}, highlights(buf))
   moved(asm, 3)
   local done
   vim.schedule(function()
@@ -217,7 +239,10 @@ H.run(function()
   reply()
   H.eq(buf, source.buf)
   H.eq(2, pos(source))
+  moved(source, 4)
   sync:dispose()
+  H.eq({}, highlights(buf))
+  H.eq({}, highlights(asm.buf))
   source:dispose()
   asm:dispose()
   layout:dispose()

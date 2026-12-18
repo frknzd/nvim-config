@@ -14,21 +14,22 @@ local function line(win)
 end
 
 local function clear(self)
-  if self.marked and api.nvim_buf_is_valid(self.marked) then
-    api.nvim_buf_clear_namespace(self.marked, self.ns, 0, -1)
+  for buf in pairs(self.marked) do
+    if api.nvim_buf_is_valid(buf) then
+      api.nvim_buf_clear_namespace(buf, self.ns, 0, -1)
+    end
   end
-  self.marked = nil
+  self.marked = {}
 end
 
-local function highlight(self, win, row)
-  self.marked = api.nvim_win_get_buf(win)
-  api.nvim__ns_set(self.ns, { wins = { win } })
-  api.nvim_buf_set_extmark(self.marked, self.ns, row - 1, 0, { line_hl_group = "RdbgSource", priority = 90 })
+local function highlight(self, buf, row)
+  self.marked[buf] = true
+  api.nvim_buf_set_extmark(buf, self.ns, row - 1, 0, { line_hl_group = "RdbgSource", priority = 90 })
 end
 
-local function nearest(asm, loc, from)
+local function nearest(asm, rows, from)
   local best
-  for _, row in ipairs(asm:lines_for(loc.path, loc.line)) do
+  for _, row in ipairs(rows) do
     if row == asm:pc_line() then
       return row
     end
@@ -97,14 +98,27 @@ function Sync:render(ctx)
     if not self.center_asm and not self.center_source then
       self.reset = nil
     end
-  elseif intent and intent.from == "source" and asm then
-    local row = nearest(self.assembly, intent.loc, line(asm))
-    if row then
-      api.nvim_win_set_cursor(asm, { row, 0 })
-      highlight(self, asm, row)
+  elseif intent and ready and (source or asm) then
+    local loc = intent.loc
+    local rows = self.assembly:lines_for(loc.path, loc.line)
+    if intent.from == "source" and asm and #rows > 0 then
+      api.nvim_win_set_cursor(asm, { nearest(self.assembly, rows, line(asm)), 0 })
     end
-  elseif intent and intent.from == "assembly" and source and self.source:jump(intent.loc) then
-    highlight(self, source, intent.loc.line)
+    -- Optimized code can put one source line in several disjoint ranges.
+    -- Follow just one instruction, but show every match in either direction.
+    api.nvim__ns_set(self.ns, { wins = { source or asm, source and asm } })
+    if source and #rows > 0 then
+      -- The editable source may have shrunk while disassemble was pending.
+      local current = intent.from == "source" and self.source:row(loc.line)
+      if (current and current.location.path == loc.path) or (intent.from == "assembly" and self.source:jump(loc)) then
+        highlight(self, self.source.buf, loc.line)
+      end
+    end
+    if asm then
+      for _, row in ipairs(rows) do
+        highlight(self, self.assembly.buf, row)
+      end
+    end
   end
   -- CursorMoved is delivered later, often only when entering the other
   -- window. Record both resulting rows instead of using a timer/debounce.
@@ -166,6 +180,7 @@ function Sync.new(opts)
     refresh = opts.refresh,
     ns = api.nvim_create_namespace("rdbg.browse"),
     last = {},
+    marked = {},
   }, Sync)
   self.autocmd = api.nvim_create_autocmd("CursorMoved", {
     callback = function()

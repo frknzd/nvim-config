@@ -53,6 +53,7 @@ local function build(instructions, root)
   local model = { rows = {}, lines = {}, sources = {}, addresses = {} }
   local paths, readers, occurrences = {}, {}, {}
   local path, line, previous
+  model.label_width = 0
   for i, inst in ipairs(instructions) do
     inst = type(inst) == "table" and inst or {}
     local addr = key(inst.address)
@@ -79,6 +80,7 @@ local function build(instructions, root)
       local location
       if path and line then
         location = { path = path, line = line, column = inst.column }
+        model.label_width = math.max(model.label_width, #("L%d"):format(line))
         model.sources[path] = model.sources[path] or {}
         local index = model.sources[path]
         index[line] = index[line] or {}
@@ -229,6 +231,7 @@ local function mark(self, line, group, prefix)
   if line then
     api.nvim_buf_set_extmark(self.buf, self.ns, line - 1, 0, {
       line_hl_group = group,
+      priority = prefix and 100 or 0, -- keep PC and selection above cursor sync
       virt_text = prefix and { { prefix, group } } or nil,
       virt_text_pos = "inline",
     })
@@ -246,22 +249,33 @@ local function display(self, ctx, model, message)
   api.nvim_buf_set_lines(self.buf, 0, -1, false, model.lines)
   vim.bo[self.buf].modifiable = false
   define_row_groups()
+  model.pc = self:line_for_address(ctx.stopped_frame and ctx.stopped_frame.instructionPointerReference)
+  model.selected = self:line_for_address(ctx.frame and ctx.frame.instructionPointerReference)
   for i, row in ipairs(model.rows) do
     if row.data.kind == "source" then
       mark(self, i, "RdbgSource")
     end
     if row.location and model.lines[i] then
       local text_group, number_group = row_group(row.location)
+      -- The source header may be offscreen. Keep the exact line visible
+      -- without changing instruction text (used by asmdoc and yanks).
+      local gutter
+      if row.address then
+        local label = ("L%d"):format(row.location.line)
+        local marker_width = i == model.pc and 2 or i == model.selected and 1 or 0
+        local padding = (" "):rep(2 + model.label_width - marker_width - #label)
+        gutter = { { padding }, { label, number_group } }
+      end
       api.nvim_buf_set_extmark(self.buf, self.row_ns, i - 1, 0, {
         end_col = #model.lines[i],
         hl_group = text_group,
         number_hl_group = number_group,
+        virt_text = gutter,
+        virt_text_pos = "inline",
         priority = 140,
       })
     end
   end
-  model.pc = self:line_for_address(ctx.stopped_frame and ctx.stopped_frame.instructionPointerReference)
-  model.selected = self:line_for_address(ctx.frame and ctx.frame.instructionPointerReference)
   mark(self, model.pc, "RdbgPC", "->")
   if model.selected ~= model.pc then
     mark(self, model.selected, "RdbgSelected", "^")

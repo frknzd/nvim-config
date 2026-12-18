@@ -184,7 +184,9 @@ function Registry:resolve(input)
   elseif t.view then
     local panel = self.panels[t.view]
     t.panel = panel
-    if panel and panel.row then
+    if panel and panel.row_at then
+      t.row = panel:row_at(line, col)
+    elseif panel and panel.row then
       t.row = panel:row(line)
     end
   end

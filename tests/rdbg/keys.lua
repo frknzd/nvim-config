@@ -285,6 +285,7 @@ H.run(function()
     { locals, "l", "row.expand" },
     { locals, "h", "row.collapse" },
     { locals, "s", "row.set" },
+    { locals, "y", "row.yank" },
     { locals, "q", "workspace.hide" },
     { watch, "i", "watch.add" },
     { watch, "e", "watch.edit" },

@@ -26,7 +26,7 @@ local tool_mouse_views = {
 
 local view_priorities = {
   locals = { ["row.expand"] = 10, ["row.collapse"] = 11, ["row.open"] = 12, ["row.set"] = 13 },
-  registers = { ["row.expand"] = 10, ["row.collapse"] = 11, ["row.open"] = 12, ["row.set"] = 13 },
+  registers = { ["row.expand"] = 10, ["row.collapse"] = 11, ["row.open"] = 12, ["row.set"] = 13, ["row.yank"] = 14 },
   watch = {
     ["watch.add"] = 10,
     ["watch.edit"] = 11,
@@ -148,7 +148,9 @@ local function current_target(self, win)
     return { win = win, buf = buf, line = cursor[1], col = cursor[2] }
   end
   local panel = self.panels[view]
-  local row = panel and type(panel.row) == "function" and panel:row(cursor[1]) or nil
+  local row = panel and type(panel.row_at) == "function" and panel:row_at(cursor[1], cursor[2])
+    or panel and type(panel.row) == "function" and panel:row(cursor[1])
+    or nil
   return { view = view, win = win, buf = buf, line = cursor[1], col = cursor[2], row = row }
 end
 
@@ -456,7 +458,9 @@ function Controls:_attach_mouse()
           local pos = vim.fn.getmousepos()
           local view = self.layout:view(pos.winid)
           local panel = self.panels[view]
-          local row = pos.line > 0 and panel and panel.row and panel:row(pos.line)
+          local row = pos.line > 0
+            and panel
+            and (panel.row_at and panel:row_at(pos.line, pos.column - 1) or panel.row and panel:row(pos.line))
           if pos.winid ~= api.nvim_get_current_win() or not row then
             return "<2-LeftMouse>"
           end
@@ -976,7 +980,7 @@ function Controls:click(target)
   if not panel or type(panel.row) ~= "function" then
     return false, "No panel"
   end
-  local row = panel:row(line)
+  local row = type(panel.row_at) == "function" and panel:row_at(line, target.col) or panel:row(line)
   if not row then
     return false, "No actionable row"
   end

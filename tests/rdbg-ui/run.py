@@ -115,7 +115,7 @@ def still(view, line):
 
 
 def layouts():
-    focus("source", "->L19", "fixture::calculate:", "rdbg start", "+ record")
+    focus("source", "->L19", "fixture::calculate:", "rdbg start", "▸ record")
     wide = snap("200x50")
     assert re.search(r"▎. Source \[F10/F11: line\] +paused: breakpoint #1 · fixture::calculate:19 │▎. Assembly .*│▎. Stack", wide)
     assert re.search(r"│  ➜ fixture::calculate +fixture\.rs:19", wide)
@@ -159,7 +159,7 @@ def layouts():
     snap("short-palette")
     send("Escape")
     focus("source")
-    resize(200, 50, "->L19", "Stack   Threads", "+ record", name="wide-again")
+    resize(200, 50, "->L19", "Stack   Threads", "▸ record", name="wide-again")
     focus("source", "[F10/F11: line]")
     assert (cursor("source"), cursor("assembly")) == (pc, asm)
     # A browsed row keeps its identity and focus through every reflow.
@@ -225,13 +225,13 @@ def navigation():
     focus("watch", "No watches")
     click("Locals ")
     focus("locals")
-    click("+ record")
-    wait("+ origin")
+    click("▸ record")
+    wait("▸ origin")
     snap("mouse-expand")
     send("h")
-    wait("+ record")
+    wait("▸ record")
     opens = int(rpc("g:rdbg_ui_opens"))
-    for label in ("record   ", "+ record"):
+    for label in ("record   ", "▸ record"):
         click(label, count=2)
         wait("Value · y copy · Esc close")
         assert rpc("mode()") == "n"
@@ -239,7 +239,7 @@ def navigation():
         focus("locals")
     assert int(rpc("g:rdbg_ui_opens")) == opens + 2
     send("h")
-    wait("+ record")
+    wait("▸ record")
     click("Stack   Threads")
     click("    fixture::report", count=2)
     focus("stack", "inspecting · fixture::report:41", "◆ fixture::report")
@@ -309,7 +309,7 @@ def watches_memory():
     send("i")
     wait("Add watch")
     send("total", "Enter")
-    wait(until=lambda s: re.search(r"^  total +40 ", s, re.M))
+    wait(until=lambda s: re.search(r"^ +total +40 ", s, re.M))
     store, = (TMP / "state/nvim/rdbg").glob("*.json")
     assert json.loads(store.read_text()) == ["total"]
     send("2GB")
@@ -318,7 +318,7 @@ def watches_memory():
     send("Escape", "Escape")
     focus("watch")
     send("BTab")  # tmux name for Shift-Tab (CSI Z)
-    focus("locals", "+ record")
+    focus("locals", "▸ record")
     send("4Gm")
     page = focus("memory", "+0x00  28 00 00 00")
     base = int(re.search(r"^0x[\da-fA-F]+", page, re.M)[0], 16)
@@ -339,8 +339,15 @@ def watches_memory():
     wait("Stale snapshot", "· fixture::calculate:20")
     snap("memory-stale")
     send("Tab")
-    focus("locals", "* 42")
+    focus("locals")
+    wait(until=lambda s: re.search(r"^●.*  42 ", s, re.M))
     snap("changed")
+    click("Registers")
+    # Wide inspector reflows the register grid into several columns.
+    wait(until=lambda s: re.search(r"\bx0 += 0x\w+ +x1 += 0x\w+ +x2 += ", s) and "▾ " in s)
+    snap("registers")
+    click("Locals ")
+    focus("locals")
 
 
 def breakpoints():
@@ -373,7 +380,8 @@ def breakpoints():
     wait("if total == 40")
     snap("condition")
     send("F5")
-    wait("paused: data breakpoint", "· fixture::calculate", "* 45")
+    wait("paused: data breakpoint", "· fixture::calculate")
+    wait(until=lambda s: re.search(r"^●.*  45 ", s, re.M))
     snap("write-stop")
     send("2Gd")
     wait(until=lambda s: "[enabled] write total" not in s)
@@ -484,7 +492,7 @@ def test():
         if terminate == "S-F5":
             palette("Show Watch")
             focus("watch", "if total == 40")
-            wait(until=lambda s: re.search(r"^  total +40 ", s, re.M))
+            wait(until=lambda s: re.search(r"^ +total +40 ", s, re.M))
             snap("restart")
         send(" do")
         wait("· fixture::report:41")

@@ -41,7 +41,10 @@ H.run(function()
   local parent = { name = "根/a:1", value = "Pair", type = "Pair", expandable = true, data = { ref = 7 } }
   local other = { name = "other", value = "7" }
   local root = render({ parent, other })[1]
-  H.eq("+", line(2):sub(root.disclosure + 1, root.disclosure + 1))
+  H.eq("▸", line(2):sub(root.disclosure + 1, root.disclosure + 3))
+  H.eq(" Name", line(1):sub(1, 5))
+  assert(line(1):find("Value") and not line(1):find("%s$"), "header has no trailing padding")
+  H.eq(1, #marks("RdbgHeader"))
   assert(tree:expand(root))
   assert(not tree:expand(root))
   render({ parent, other })
@@ -70,14 +73,17 @@ H.run(function()
   H.eq({ 7 }, calls)
   local changed = tree:row(6)
   assert(changed.changed)
-  H.eq("* 替换", line(6):sub(changed.value_col + 1, changed.value_end))
+  H.eq("替换", line(6):sub(changed.value_col + 1, changed.value_end))
+  H.eq("●", line(6):sub(1, 3), "changed marker in gutter")
+  assert(not line(6):find("%* "))
   local highlights = marks("RdbgChanged")
-  H.eq(1, #highlights)
-  H.eq({ 5, changed.value_col, changed.value_end }, { highlights[1][2], highlights[1][3], highlights[1][4].end_col })
-  H.eq(2, #marks("RdbgType"))
+  H.eq(2, #highlights)
+  H.eq({ 5, changed.value_col, changed.value_end }, { highlights[2][2], highlights[2][3], highlights[2][4].end_col })
+  H.eq(2, #marks("RdbgDim"))
+  H.eq("▾", line(3):sub(root.disclosure + 1, root.disclosure + 3))
   render({ other, parent })
   H.eq(id, selected())
-  H.eq(1, #marks("RdbgChanged"))
+  H.eq(2, #marks("RdbgChanged"))
   ctx.stop_id = 3
   render({ other, parent })
   H.eq(0, #marks("RdbgChanged"))
@@ -129,7 +135,7 @@ H.run(function()
   H.eq(42, api.nvim_buf_line_count(buf))
   assert(line(42):find("omitted"))
   H.eq(1, #marks("RdbgError"))
-  H.eq(0, #marks("RdbgType"))
+  H.eq(0, #marks("RdbgDim"))
   assert(line(19):find("配列") and line(19):find("漢字") and line(19):find("…"))
   for _, text in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
     assert(vim.fn.strdisplaywidth(text) <= 28 and not text:find("%c"))
@@ -187,4 +193,82 @@ H.run(function()
   ctx.phase = "running"
   assert(render({ other })[1].changed)
   tree:dispose()
+
+  -- Registers: collapsible groups, reflowing grid, flags, column-aware rows.
+  H.eq("N=0 Z=1 C=1 V=0", Tree.flags("cpsr", "0x60001000"))
+  H.eq("CF=0 PF=1 AF=0 ZF=1 SF=0 TF=0 IF=1 DF=0 OF=0", Tree.flags("RFLAGS", "0x0000000000000246"))
+  H.eq(nil, Tree.flags("x0", "0x1"))
+  vim.o.columns = 200
+  vim.cmd("vsplit")
+  local gwin = api.nvim_get_current_win()
+  api.nvim_win_set_width(gwin, 80)
+  local grid = Tree.new({ id = "registers", grid = true })
+  local regs = {}
+  for i = 0, 10 do
+    regs[#regs + 1] = { name = "x" .. i, value = ("0x%016x"):format(i), data = { memoryReference = "0x" .. i } }
+  end
+  regs[#regs + 1] = { name = "cpsr", value = "0x60001000" }
+  local vector = { name = "v0", value = "{...}", expandable = true, data = { ref = 5 } }
+  local groups = {
+    { name = "General Purpose Registers", expandable = true, data = { ref = 1 }, children = regs },
+    { name = "Floating Point Registers", expandable = true, data = { ref = 2 }, children = { vector, { name = "fpsr", value = "0x00000000" } } },
+    { name = "Exception State Registers", expandable = true, data = { ref = 3 } },
+  }
+  local gctx = { session = {}, thread_id = 1, frame = { name = "main", id = 1 }, stop_id = 1, phase = "paused" }
+  local function grender()
+    return grid:render(gwin, groups, gctx)
+  end
+  grender()
+  local gbuf = api.nvim_win_get_buf(gwin)
+  local function gline(n)
+    return api.nvim_buf_get_lines(gbuf, n - 1, n, false)[1]
+  end
+  local function nlines()
+    return api.nvim_buf_line_count(gbuf)
+  end
+  H.eq(" ▾ General Purpose Registers", gline(1))
+  -- cell = gutter + 4-wide name + " = " + 18-wide value = 26 (+1 gap): 2 columns in 78.
+  H.eq("  x0   = 0x0000000000000000  x1   = 0x0000000000000001", gline(2))
+  H.eq("x0", grid:row(2).node.name, ":row(line) keeps returning the first cell")
+  H.eq("x0", grid:row_at(2, 0).node.name)
+  local x1 = grid:row_at(2, 30)
+  H.eq("x1", x1.node.name)
+  H.eq("0x0000000000000001", gline(2):sub(x1.value_col + 1, x1.value_end))
+  H.eq(2, x1.line)
+  H.eq(" cpsr  N=0 Z=1 C=1 V=0", gline(8):gsub("^%s+", " "))
+  H.eq(" ▸ Floating Point Registers", gline(9))
+  H.eq(" ▸ Exception State Registers", gline(10))
+  H.eq(10, nlines())
+  api.nvim_win_set_width(gwin, 120) -- reflow: 4 columns
+  grender()
+  H.eq("x3", grid:row_at(2, 1000).node.name)
+  H.eq(7, nlines())
+  -- y copies the cell under the cursor (column-aware).
+  api.nvim_win_set_cursor(gwin, { 2, x1.col + 2 })
+  assert(grid:yank())
+  H.eq("0x0000000000000001", vim.fn.getreg('"'))
+  -- Group state persists across stops; defaults only apply to untouched groups.
+  assert(grid:collapse(grid:row(1)))
+  local fp = grid:row(2)
+  H.eq("Floating Point Registers", fp.node.name)
+  assert(grid:expand(fp))
+  gctx.stop_id = 2
+  regs[2] = { name = "x1", value = "0x00000000000000ff" }
+  grender()
+  H.eq(" ▸ General Purpose Registers", gline(1))
+  H.eq(" ▾ Floating Point Registers", gline(2))
+  H.eq("v0", grid:row(3).node.name, "compound registers stay expandable rows")
+  H.eq("▸", gline(3):sub(grid:row(3).disclosure + 1, grid:row(3).disclosure + 3))
+  H.eq("fpsr", grid:row(4).node.name)
+  assert(grid:expand(grid:row(1)))
+  local changed_cell = grid:row_at(2, 30)
+  H.eq("x1", changed_cell.node.name)
+  assert(changed_cell.changed and not grid:row_at(2, 0).changed)
+  local hl = vim.tbl_filter(function(mark)
+    return mark[4].hl_group == "RdbgChanged"
+  end, api.nvim_buf_get_extmarks(gbuf, grid.ns, 0, -1, { details = true }))
+  H.eq(2, #hl, "gutter glyph + value")
+  H.eq(changed_cell.value_col, hl[2][3])
+  H.eq("●", gline(2):sub(changed_cell.col + 1, changed_cell.col + 3))
+  grid:dispose()
 end)

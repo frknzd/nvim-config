@@ -65,6 +65,7 @@ function Panel.new(opts)
   self.tree = Tree.new({
     id = self.id,
     empty = opts.empty or (opts.id == "registers" and "Registers unavailable" or "No locals"),
+    grid = opts.id == "registers",
     limit = opts.limit,
     frame_key = opts.frame_key or function(ctx)
       return frame_key(self.session, ctx)
@@ -213,7 +214,20 @@ local function load(self, ctx)
     -- and a round trip through another selected frame in this stop.
     local written = shared.written == ctx.stop_id and shared.session == ctx.session
     local cached = not written and scope.variables
-    children(self, ctx, Panel.node(scope.name, scope).data, {}, publish, cached)
+    local sink = publish
+    if self.id == "registers" then
+      -- CodeLLDB nests register sets; other adapters get one "Registers" group.
+      sink = function(nodes)
+        for _, node in ipairs(nodes) do
+          if not node.expandable then
+            nodes = { { name = scope.name or "Registers", expandable = true, children = nodes } }
+            break
+          end
+        end
+        publish(nodes)
+      end
+    end
+    children(self, ctx, Panel.node(scope.name, scope).data, {}, sink, cached)
   end
   if ctx.frame.scopes then
     scopes(nil, ctx.frame)
@@ -262,9 +276,24 @@ function Panel:row(line)
   return self.tree:row(line)
 end
 
+-- Column-aware: the Registers grid has several rows (cells) per line.
+function Panel:row_at(line, col)
+  return self.tree:row_at(line, col)
+end
+
+function Panel:yank(row)
+  if row and self.tree.index[row.id] ~= row then
+    return false, "Selection changed"
+  end
+  if not self.tree:yank(row) then
+    return false, "Select a value"
+  end
+  return true
+end
+
 function Panel:open(row)
   if row and row.node.retry then
-    if not current(self) or self:row(row.line) ~= row then
+    if not current(self) or self.tree.index[row.id] ~= row then
       return false, "Selection changed"
     end
     local retry = row.node.retry
@@ -294,7 +323,7 @@ local function write_target(self, row)
   if not current(self) then
     return nil, "Pause and select a frame first"
   end
-  if not row or self:row(row.line) ~= row or not row.data or row.node.value == nil or row.node.loading then
+  if not row or self.tree.index[row.id] ~= row or not row.data or row.node.value == nil or row.node.loading then
     return nil, "Select a current value"
   end
   local data = row.data
@@ -312,7 +341,7 @@ local function write_target(self, row)
 end
 
 function Panel:can_inspect_memory(row)
-  if not current(self) or not row or self:row(row.line) ~= row then
+  if not current(self) or not row or self.tree.index[row.id] ~= row then
     return false, "Select a current value"
   end
   local ref = row.data and row.data.memoryReference
@@ -383,7 +412,7 @@ local function data_target(self, row)
   if not current(self) then
     return nil, "Pause and select a frame first"
   end
-  if not row or self:row(row.line) ~= row or not row.data or row.node.value == nil or row.node.loading then
+  if not row or self.tree.index[row.id] ~= row or not row.data or row.node.value == nil or row.node.loading then
     return nil, "Select a current value"
   end
   local ctx = self.session:context()

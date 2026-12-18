@@ -81,6 +81,7 @@ local tree = {
   { "h", "row.collapse" },
   { "s", "row.set" },
   { "m", "memory.inspect" },
+  { "y", "row.yank" },
 }
 local local_keys = {
   assembly = {
@@ -137,6 +138,7 @@ vim.list_extend(M.ids, {
   "row.expand",
   "row.collapse",
   "row.set",
+  "row.yank",
   "memory.inspect",
   "memory.previous",
   "memory.next",
@@ -591,6 +593,7 @@ function Keys:register()
     end
     return true
   end)
+  row("row.yank", "Copy value", "copy", tree_views, "yank")
   add({
     id = "memory.inspect",
     label = "Inspect memory",

@@ -6,6 +6,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 
 from screen import SESSION, TMP, click, highlight, rpc, send, snap, tmux, wait
 
@@ -59,6 +60,26 @@ def focus(view, *texts):
     return wait(*texts, until=focused)
 
 
+def hint(view, *texts):
+    """One stable hint row owns the global statusline across lualine refreshes."""
+    focus(view)
+    refresh = "luaeval(\"require('lualine').refresh({force = true, scope = 'window', place = {'statusline'}}) or 1\")"
+    rows = []
+    for _ in range(2):
+        for _ in range(3):
+            rpc(refresh)
+        time.sleep(1.2)  # lualine's own 1s timer refreshes too
+        text = wait(*texts)
+        rows.append([r for r in text.splitlines() if " · " in r])
+        assert "NORMAL" not in text and "INSERT" not in text, text
+    width = int(rpc("&columns"))
+    assert len(rows[0]) == 1 and rows[0] == rows[1], rows
+    row = rows[0][0]
+    assert text.splitlines()[-1] == row and len(row.rstrip()) <= width, row
+    assert all(t in row for t in texts), row
+    return row
+
+
 def palette(label):
     send(" dm")
     wait("Debug Palette", until=lambda _: rpc("mode()") == "i")
@@ -84,6 +105,10 @@ def layouts():
     assert highlight("200x50", "L17 0x", 4)[0] != highlight("200x50", "L18 0x", 4)[0]
     resize(120, 32, "Source  Assembly", "Stack", "Output", "│rdbg start")
     resize(80, 24, "Memory  Stack", "Breakpoints  Output  REPL")
+    hint("source", "<F10> Step over", "<F11> Step into")
+    palette("Show Assembly")
+    hint("assembly", "<F10> Step over", "<F9> break")
+    palette("Show Source")
     focus("source")
     click("Assembly ")
     focus("assembly")
@@ -93,7 +118,7 @@ def layouts():
     focus("assembly")
     snap("compact-assembly")
     send("C-j")
-    focus("locals")
+    hint("locals", "<CR> open", "s set")
     for view in ("watch", "registers", "memory", "stack", "threads", "breakpoints", "output", "repl", "locals"):
         send("Tab")
         focus(view)
@@ -345,6 +370,7 @@ def execution():
     focus("output", "│rdbg start")
     send("F5")
     wait("running", "rdbg input?")
+    assert "pause" in hint("output", "<F6>")
     send("F6")
     wait("paused: exception", "signal SIGSTOP")
     snap("exception")
@@ -399,7 +425,8 @@ def test():
     breakpoints()
     execution()
     assert rpc("string(winlayout())") == layout and rpc('tabpagenr("$")') == "1"
-    snap("restored")
+    restored = snap("restored")
+    assert "NORMAL" in restored.splitlines()[-1] and " · " not in restored
     for terminate in ("S-F5", " dt"):
         start(" dc")
         if terminate == "S-F5":

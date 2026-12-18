@@ -355,8 +355,35 @@ function Controls:footer(width)
   return fit(items[1].text, width)
 end
 
+-- Escaped statusline hint for the focused workspace pane, or nil outside it.
+-- Used by a statusline plugin that owns the (global) statusline instead of the
+-- window-local writes below, so the two never compete (rdbg.statusline).
+function Controls:hint(width, win)
+  local origin = self.ui and self.ui.origin
+  win = win or (origin and api.nvim_win_is_valid(origin) and origin) or api.nvim_get_current_win()
+  if self.disposed or not self.layout:visible() or not api.nvim_win_is_valid(win) then
+    return nil
+  end
+  if not self.layout:view(win) then
+    return nil
+  end
+  width = width or (vim.o.laststatus == 3 and vim.o.columns or api.nvim_win_get_width(win))
+  return escape_stl(api.nvim_win_call(win, function()
+    return self:footer(width)
+  end))
+end
+
 function Controls:_update_footer()
   if self.disposed or self.ui or not self.layout:visible() then
+    return
+  end
+  local external = package.loaded["rdbg.statusline"]
+  if external and external.active() then
+    local hint = self:hint(external.width())
+    if hint ~= self.last_hint then
+      self.last_hint = hint
+      external.changed()
+    end
     return
   end
   for win in pairs(self.status_wins) do

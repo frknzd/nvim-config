@@ -436,6 +436,86 @@ H.run(function()
   H.eq(1, vim.fn.strchars(width_one), "width 1 footer is a single valid UTF-8 char")
   H.eq("", controls:footer(0), "zero width footer is empty")
 
+  -- 1b. A statusline plugin (lualine) owns the hint row: no competing writes
+  do
+    local saved_lualine, saved_rdbg = package.loaded.lualine, package.loaded.rdbg
+    local refreshes = 0
+    package.loaded.lualine = {
+      refresh = function(o)
+        H.eq({ "statusline" }, o.place, "hint refresh targets statusline only")
+        refreshes = refreshes + 1
+      end,
+    }
+    package.loaded.rdbg = {
+      handle = function()
+        return { controls = controls }
+      end,
+    }
+    local Statusline = require("rdbg.statusline")
+    local path_cond = function()
+      return true
+    end
+    local opts = {
+      sections = {
+        lualine_a = { "mode" },
+        lualine_c = { { "path", cond = path_cond } },
+        lualine_x = {
+          function()
+            return "x"
+          end,
+        },
+      },
+    }
+    H.eq(opts, Statusline.lualine(opts), "lualine opts returned for setup")
+    local hint_c = opts.sections.lualine_c[1]
+    local regular = { opts.sections.lualine_a[1], opts.sections.lualine_c[2], opts.sections.lualine_x[1] }
+    H.eq("mode", regular[1][1], "string component wrapped as table")
+    H.eq("path", regular[2][1], "table component kept")
+    local before_stl = vim.wo[locals_win][0].statusline
+
+    for _, cols in ipairs({ 200, 80 }) do
+      vim.o.columns = cols
+      api.nvim_set_current_win(locals_win)
+      assert(hint_c.cond(), "hint shown in focused pane at " .. cols)
+      local text = hint_c[1]()
+      assert(text:find("l expand", 1, true), "hint is the pane's footer")
+      local shown = api.nvim_eval_statusline(text, { winid = locals_win }).str
+      H.eq(controls:footer(cols - 2), shown, "hint shows the escaped footer literally")
+      assert(vim.fn.strdisplaywidth(shown) <= cols - 2, "hint fits inside padding at " .. cols)
+      for i, c in ipairs(regular) do
+        H.eq(false, c.cond(), "regular component " .. i .. " hidden in pane")
+      end
+    end
+    vim.o.columns = 200
+
+    -- Focus/row changes notify the provider instead of writing window options.
+    api.nvim_win_set_cursor(locals_win, { 1, 0 })
+    controls:_sync()
+    local first = refreshes
+    assert(first >= 1, "hint change refreshes lualine")
+    controls:_sync()
+    H.eq(first, refreshes, "unchanged hint does not refresh")
+    api.nvim_set_current_win(stack_win)
+    controls:_sync()
+    assert(refreshes > first, "focus change refreshes lualine")
+    H.eq(before_stl, vim.wo[locals_win][0].statusline, "no window-local write under provider")
+    H.eq("", vim.wo[stack_win][0].statusline, "focused pane statusline not written under provider")
+
+    -- Outside the workspace the regular statusline is untouched.
+    api.nvim_set_current_win(origin_win)
+    H.eq(false, hint_c.cond(), "no hint in editing window")
+    for i, c in ipairs(regular) do
+      H.eq(true, c.cond(), "regular component " .. i .. " visible in editing window")
+    end
+
+    package.loaded.lualine, package.loaded.rdbg = saved_lualine, saved_rdbg
+    api.nvim_del_augroup_by_name("RdbgStatusline")
+    api.nvim_set_current_win(locals_win)
+    api.nvim_win_set_cursor(locals_win, { 3, 0 })
+    controls:_sync()
+    assert(vim.wo[locals_win][0].statusline:find("l expand", 1, true), "window-local footer resumes")
+  end
+
   -- 2. Keyboard / mouse dispatch parity & inactive pane hit testing
   -- Focus source (so locals and stack are INACTIVE panes)
   layout:show_view("source")

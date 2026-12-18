@@ -95,6 +95,25 @@ def resize(width, height, *texts, name=None):
     return snap(name or f"{width}x{height}")
 
 
+def win(view):
+    return rpc(f"luaeval(\"require('rdbg').handle().layout:win('{view}')\")")
+
+
+def cursor(view):
+    return int(rpc(f"line('.', {win(view)})"))
+
+
+def still(view, line):
+    """Wait for the cursor and any Snacks smooth-scroll animation to settle."""
+    seen = []
+
+    def done(_):
+        seen.append(rpc(f"string([line('.', {win(view)}), line('w0', {win(view)})])"))
+        return seen[-1].startswith(f"[{line},") and seen[-4:] == seen[-1:] * 4
+
+    wait(until=done)
+
+
 def layouts():
     focus("source", "->L19", "fixture::calculate:", "rdbg start", "+ record")
     wide = snap("200x50")
@@ -103,8 +122,13 @@ def layouts():
     assert "│ Output  REPL" in wide and ":>" not in wide
     assert highlight("200x50", "L17 0x")[1] != highlight("200x50", "L18 0x")[1]
     assert highlight("200x50", "L17 0x", 4)[0] != highlight("200x50", "L18 0x", 4)[0]
-    resize(120, 32, "Source  Assembly", "Stack", "Output", "│rdbg start")
-    resize(80, 24, "Memory  Stack", "Breakpoints  Output  REPL")
+    pc, asm = cursor("source"), cursor("assembly")
+    assert (pc, asm) == (19, int(rpc("luaeval(\"require('rdbg').handle().panels.assembly:pc_line()\")")))
+    # Native 'splitkeep' clamping must not move the paused row (nor hide it).
+    resize(120, 32, "Source  Assembly", "Stack", "Output", "│rdbg start", "BREAK HERE")
+    assert cursor("source") == 19
+    resize(80, 24, "Memory  Stack", "Breakpoints  Output  REPL", "BREAK HERE")
+    assert cursor("source") == 19
     hint("source", "<F10> Step over", "<F11> Step into")
     palette("Show Assembly")
     hint("assembly", "<F10> Step over", "<F9> break")
@@ -137,11 +161,22 @@ def layouts():
     focus("source")
     resize(200, 50, "->L19", "Stack  Threads", "+ record", name="wide-again")
     focus("source", "[F10/F11: line]")
+    assert (cursor("source"), cursor("assembly")) == (pc, asm)
+    # A browsed row keeps its identity and focus through every reflow.
+    send("40G")
+    still("source", 40)
+    for width, height in ((120, 32), (80, 24), (200, 50)):
+        resize(width, height, "fn report(seed", name=f"browsed-{width}x{height}")
+        assert cursor("source") == 40
+        focus("source")
+    send("19G")
+    still("source", 19)
 
 
 def assembly():
     send("18Gzz")
-    wait("L17 0x", "L18 0x", until=lambda _: rpc('line(".")') == "18")
+    still("source", 18)
+    wait("L17 0x", "L18 0x")
     snap("from-source")
     send("C-l")
     focus("assembly")
@@ -154,7 +189,8 @@ def assembly():
     ):
         bg = highlight(name, selected, 4)[1]
         assert bg != highlight(name, other, 4)[1]
-        assert bg == highlight(name, source)[1] != highlight(name, peer)[1]
+        # Anchor on the Source gutter: Assembly comments repeat the same text.
+        assert bg == highlight(name, "│   " + source, 4)[1] != highlight(name, "│   " + peer, 4)[1]
     pc = re.compile(r"-> *L19 (0x\w+)")
     row = rpc('getline(".")')
     for key, name in (("[a", "earlier"), ("]a", "later")):
@@ -417,6 +453,7 @@ def test():
     send("19G", "F9")
     wait(" 19")
     snap("breakpoint")
+    view = rpc("string(winsaveview())")
     start("F5")
     layouts()
     assembly()
@@ -425,6 +462,7 @@ def test():
     breakpoints()
     execution()
     assert rpc("string(winlayout())") == layout and rpc('tabpagenr("$")') == "1"
+    assert rpc("string(winsaveview())") == view, "editor view changed"
     restored = snap("restored")
     assert "NORMAL" in restored.splitlines()[-1] and " · " not in restored
     for terminate in ("S-F5", " dt"):
@@ -443,10 +481,13 @@ def test():
         wait("KEEP THIS")
     send(" dD")
     wait(until=lambda _: rpc('luaeval("vim.tbl_isempty(require(\'dap.breakpoints\').get())")') == "true")
-    send("19G db")
-    wait(" 19")
-    send(" db")
-    wait(until=lambda s: " 19" not in s)
+    # The editor view is restored to line 19. Enter the line for each toggle:
+    # a sign toggled on the unmoved cursor line can stay stale (nvim-6ir).
+    for done in (lambda s: " 19" in s, lambda s: " 19" not in s):
+        send("gg")
+        wait(until=lambda s: re.search(r"\s1:1\s", s.splitlines()[-1]))
+        send("19G db")
+        wait(until=done)
 
     # No breakpoint or pause this time. The terminal job need not exit with 7.
     send("F5")

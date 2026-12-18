@@ -339,12 +339,60 @@ local function switch(win, buf)
   end
 end
 
+-- Restore a view in a window of possibly different height: keep the cursor
+-- line and the saved topline when the cursor still fits, else scroll just
+-- enough. 'splitkeep' then has nothing left to clamp.
+local function restore(win, position)
+  local view = vim.deepcopy(position)
+  local height = api.nvim_win_get_height(win)
+  local so = vim.wo[win].scrolloff
+  so = math.min(so >= 0 and so or vim.go.scrolloff, math.floor((height - 1) / 2))
+  if view.lnum > view.topline + height - 1 - so then
+    view.topline = view.lnum - (height - 1 - so)
+  elseif view.lnum < view.topline + so then
+    view.topline = view.lnum - so
+  end
+  view.topline = math.max(1, view.topline)
+  api.nvim_win_call(win, function()
+    vim.fn.winrestview(view)
+  end)
+end
+
+-- True while the windows still describe the terminal size they were laid out
+-- for. Between a terminal resize and reflow, native resizing (e.g. with
+-- 'splitkeep' = screen) may have clamped cursors: those are not user intent.
+function Layout:settled()
+  return self.columns == vim.o.columns and self.lines == vim.o.lines
+end
+
+-- Record each pane's view while settled (on SafeState), so a later terminal
+-- resize can undo native cursor clamping instead of saving the clamped view.
+function Layout:_snapshot()
+  if not self:visible() or not self:settled() then
+    return
+  end
+  for _, id in ipairs(self:panes()) do
+    local win, group = self.windows[id], self.groups[id]
+    local buf = api.nvim_win_get_buf(win)
+    if group and buf ~= self.scratch then
+      self.stable[group.selected] = { buf = buf, position = api.nvim_win_call(win, vim.fn.winsaveview) }
+    end
+  end
+end
+
 function Layout:_save_views()
+  local settled = self:settled()
   for _, id in ipairs(self:panes()) do
     local win = self.windows[id]
     local buf = api.nvim_win_get_buf(win)
     if buf ~= self.scratch then
-      self.saved[self.groups[id].selected] = { buf = buf, position = api.nvim_win_call(win, vim.fn.winsaveview) }
+      local view = self.groups[id].selected
+      local stable = self.stable[view]
+      if not settled and stable and stable.buf == buf then
+        self.saved[view] = vim.deepcopy(stable)
+      else
+        self.saved[view] = { buf = buf, position = api.nvim_win_call(win, vim.fn.winsaveview) }
+      end
     end
   end
 end
@@ -356,9 +404,7 @@ function Layout:_bind(groups, rebuild)
       local saved = self.saved[view]
       if saved and api.nvim_buf_is_loaded(saved.buf) then
         switch(win, saved.buf)
-        api.nvim_win_call(win, function()
-          vim.fn.winrestview(saved.position)
-        end)
+        restore(win, saved.position)
       else
         switch(win, self.scratch)
       end
@@ -464,17 +510,22 @@ end
 function Layout:_save_origin()
   local origin = self.origin
   if origin and api.nvim_get_current_win() == origin.win then
-    origin.buf, origin.position = api.nvim_get_current_buf(), vim.fn.winsaveview()
+    origin.buf, origin.position, origin.resized = api.nvim_get_current_buf(), vim.fn.winsaveview(), false
   end
 end
 
+-- A terminal resize while away resizes the editing window natively (lazily
+-- on tab entry, or by a VimResized `tabdo wincmd =` that fires no TabEnter),
+-- which may clamp its cursor ('splitkeep'). Undo that; otherwise restore only
+-- an unchanged cursor.
 function Layout:_restore_origin()
   local origin = self.origin
   if origin and api.nvim_get_current_win() == origin.win and api.nvim_get_current_buf() == origin.buf then
     local pos = vim.fn.winsaveview()
-    if pos.lnum == origin.position.lnum and pos.col == origin.position.col then
-      vim.fn.winrestview(origin.position)
+    if origin.resized or (pos.lnum == origin.position.lnum and pos.col == origin.position.col) then
+      restore(origin.win, origin.position)
     end
+    origin.resized = false
   end
 end
 
@@ -509,10 +560,11 @@ function Layout:hide()
   self:_change(function()
     self:_remember()
     self:_save_views()
+    local back = false
     if api.nvim_get_current_tabpage() == self.tab then
       if api.nvim_win_is_valid(self.origin.win) then
         api.nvim_set_current_win(self.origin.win)
-        self:_restore_origin()
+        back = true
       elseif api.nvim_tabpage_is_valid(self.origin.tab) then
         api.nvim_set_current_tabpage(self.origin.tab)
       elseif #api.nvim_list_tabpages() == 1 then
@@ -523,6 +575,10 @@ function Layout:hide()
       if valid(self, win) then
         api.nvim_win_hide(win)
       end
+    end
+    -- After closing the tab: a vanishing tabline resizes the editing window too.
+    if back then
+      self:_restore_origin()
     end
     self.tab, self.windows, self.groups = nil, {}, {}
   end)
@@ -597,6 +653,15 @@ function Layout:reflow()
   end
   local size = mode(self.opts)
   if size == self.size and not self.dirty then
+    if not self:settled() then
+      self:_save_views()
+      for _, id in ipairs(self:panes()) do
+        local saved = self.saved[self.groups[id].selected]
+        if saved and saved.buf == api.nvim_win_get_buf(self.windows[id]) then
+          restore(self.windows[id], saved.position)
+        end
+      end
+    end
     self.columns, self.lines = vim.o.columns, vim.o.lines
     self:_bars()
     return
@@ -660,6 +725,7 @@ function M.new(opts)
     windows = {},
     sizes = {},
     saved = {},
+    stable = {},
     listeners = {},
     recent = {},
     overrides = {},
@@ -708,10 +774,18 @@ function M.new(opts)
       self:_notify()
     end
   end)
+  on("SafeState", function()
+    self:_snapshot()
+  end)
   on("WinResized", function()
     if self:active() then
       self:_remember()
       self:_bars()
+    end
+  end)
+  on("VimResized", function()
+    if self.origin and api.nvim_get_current_win() ~= self.origin.win then
+      self.origin.resized = true
     end
   end)
   on({ "VimResized", "WinEnter", "ModeChanged" }, function()

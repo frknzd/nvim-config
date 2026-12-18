@@ -134,7 +134,8 @@ function Sync:moved()
     return
   end
   local view = self.layout:active()
-  if view ~= "source" and view ~= "assembly" then
+  -- Native resize clamping before reflow is not a browsing intent.
+  if (view ~= "source" and view ~= "assembly") or (self.layout.settled and not self.layout:settled()) then
     return
   end
   local win = window(self[view])

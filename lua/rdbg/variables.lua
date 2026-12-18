@@ -407,7 +407,7 @@ function Panel:can_watch(row)
   return true
 end
 
--- add({ session, dataId, description, accessType?, canPersist? }) -> ok, reason?
+-- add({ session, dataId, description, name, accessType?, canPersist? }) -> ok, reason?
 -- registers the breakpoint; rejections are reported inline on the row.
 function Panel:watchpoint(row, add)
   local args, reason = data_target(self, row)
@@ -445,6 +445,7 @@ function Panel:watchpoint(row, add)
         session = ctx.session,
         dataId = body.dataId,
         description = body.description or args.name,
+        name = node.name,
         accessType = choice,
         canPersist = body.canPersist,
       })

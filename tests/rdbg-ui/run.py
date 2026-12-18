@@ -260,8 +260,19 @@ def breakpoints():
     send("Enter")
     focus("locals")
     palette("Show Breakpoints")
-    focus("breakpoints", "│[enabled] data", "[enabled] fixture.rs:19")
+    focus("breakpoints", "│[enabled] write total", "[enabled] fixture.rs:19")
     snap("data")
+    # State, access and variable lead the row so narrow rails keep them; <CR> shows the rest.
+    resize(120, 32, "[enabled] write total", name="data-120x32")
+    palette("Show Breakpoints")
+    focus("breakpoints")
+    send("2G", "Enter")
+    # The notifier float blends with the rail below it, so read its text via RPC.
+    last = "luaeval(\"(function(h) return h[#h] and h[#h].msg or '' end)(Snacks.notifier.get_history())\")"
+    wait("Debugger", until=lambda _: re.fullmatch(
+        r"Data breakpoint: total\nBreak on: write\nTarget: 4 bytes at \w+ \(total\)\nStatus: enabled", rpc(last)))
+    snap("data-detail")
+    resize(200, 50, "│[enabled] write total", "[enabled] fixture.rs:19", name="data-wide")
     send("gge")
     wait("Condition", "Hit count", "Log message")
     snap("edit")
@@ -274,7 +285,7 @@ def breakpoints():
     wait("paused: data breakpoint", "Source fixture::calculate", "* 45")
     snap("write-stop")
     send("2Gd")
-    wait(until=lambda s: "[enabled] data" not in s)
+    wait(until=lambda s: "[enabled] write total" not in s)
     palette("Show Source")
     focus("source")
     send("19G")

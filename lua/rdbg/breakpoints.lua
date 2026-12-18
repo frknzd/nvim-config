@@ -218,6 +218,7 @@ local function data_replace(self, id, action, added)
       dataId = added.dataId,
       accessType = added.accessType,
       description = added.description,
+      name = added.name,
       canPersist = added.canPersist,
     }
     for _, existing in ipairs(items) do
@@ -250,7 +251,7 @@ local function data_replace(self, id, action, added)
   return true
 end
 
--- spec = { session, dataId, description, accessType?, canPersist? } from a
+-- spec = { session, dataId, description, name?, accessType?, canPersist? } from a
 -- dataBreakpointInfo reply in that session (see variables:watchpoint).
 function Panel:add_data(spec)
   if type(spec) ~= "table" or type(spec.dataId) ~= "string" then
@@ -295,6 +296,33 @@ local function status(item, run)
     return "unverified", "RdbgBreakpointRejected"
   end
   return "enabled", "RdbgPC"
+end
+
+local ACCESS = { read = "read", write = "write", readWrite = "read/write" }
+local function access_label(access)
+  return ACCESS[access] or access or "default"
+end
+
+-- Watchpoint label for narrow rails: access and variable lead, the adapter's
+-- description (often an address) trails; <CR> shows everything unclipped.
+local NAME_CELLS = 24
+local function data_label(item, message)
+  local name = item.name or item.description
+  if vim.fn.strdisplaywidth(name) > NAME_CELLS then
+    local cut = vim.fn.strcharpart(name, 0, NAME_CELLS - 1)
+    while vim.fn.strdisplaywidth(cut) > NAME_CELLS - 1 do
+      cut = vim.fn.strcharpart(cut, 0, vim.fn.strchars(cut) - 1)
+    end
+    name = cut .. "…"
+  end
+  local parts = { access_label(item.accessType) .. " " .. name }
+  if message then
+    parts[#parts + 1] = message
+  end
+  if item.description ~= (item.name or item.description) then
+    parts[#parts + 1] = item.description
+  end
+  return table.concat(parts, " · ")
 end
 
 function Panel:decorate()
@@ -541,7 +569,20 @@ function Panel:open(row)
     return self.jump_source(row.data.buf, row.location.line)
   end
   if row.watchpoint then
-    return false, "Data breakpoints have no location"
+    -- Narrow rails clip the address/description and rejection: show them whole.
+    local item = row.data
+    local state = status(item, select(3, rows(self)))
+    local message = state == "unverified" and item.state.message
+    self.notify(
+      table.concat({
+        "Data breakpoint: " .. (item.name or item.description),
+        "Break on: " .. access_label(item.accessType),
+        "Target: " .. item.description,
+        "Status: " .. state .. (message and (" - " .. message) or ""),
+      }, "\n"),
+      vim.log.levels.INFO
+    )
+    return true
   end
   local asm, ctx = self.assembly, self.session:context()
   if not asm or asm.run ~= ctx.session_id or not asm:line_for_address(row.address) then
@@ -601,16 +642,20 @@ function Panel:render()
   for i, row in ipairs(list) do
     local item = row.data
     local state, group = status(item, row.address and run or row.watchpoint and data or nil)
+    local rejected = state == "unverified" and item.state.message or ""
     local label = row.address
-      or row.watchpoint and ("data " .. item.description .. " (" .. (item.accessType or "default") .. ")")
+      or row.watchpoint and data_label(item, rejected ~= "" and rejected or nil)
       or (vim.fn.fnamemodify(row.location.path, ":~:.") .. ":" .. item.line)
+    if row.watchpoint then
+      rejected = ""
+    end
     local parts = {
       "[" .. state .. "]",
       label,
       item.condition and "if " .. item.condition or "",
       item.hitCondition and "hits " .. item.hitCondition or "",
       item.logMessage and "log " .. item.logMessage or "",
-      state == "unverified" and item.state.message or "",
+      rejected,
     }
     lines[i] = table
       .concat(

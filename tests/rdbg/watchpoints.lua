@@ -84,6 +84,7 @@ H.run(function()
       publish({ Variables.node("count", { result = "3", variablesReference = 0 }), { name = "bad", error = "nope" } })
     end,
   })
+  local infos = {}
   local panel = Breakpoints.new({
     session = session,
     layout = layout,
@@ -91,6 +92,9 @@ H.run(function()
     dap = fake.dap,
     breakpoints = bp,
     jump_source = function() end,
+    notify = function(msg, level)
+      table.insert(infos, { msg, level })
+    end,
   })
   local panels = { locals = locals, watch = watch, breakpoints = panel }
   local registry = Actions.new({ session = session, layout = layout, panels = panels, dap = fake.dap })
@@ -180,7 +184,7 @@ H.run(function()
   fake:reply(#fake.log, { breakpoints = { { id = 5, verified = true } } })
   fake:deliver()
   local text = draw()
-  assert(text:find("[enabled] data pair (8 bytes) (readWrite)", 1, true), text)
+  assert(text:find("[enabled] read/write pair · pair (8 bytes)", 1, true), text)
   assert(text:find("main.rs:2", 1, true), "source row kept")
 
   -- Watch roots use the expression in the selected frame; one type is implicit.
@@ -195,7 +199,12 @@ H.run(function()
   })
   fake:deliver()
   text = draw()
-  assert(text:find("unverified] data count (write) too many watchpoints", 1, true), text)
+  assert(text:find("[unverified] write count · too many watchpoints", 1, true), text)
+  assert(panel:open(panel:row(3)))
+  H.eq(
+    "Data breakpoint: count\nBreak on: write\nTarget: count\nStatus: unverified - too many watchpoints",
+    infos[#infos][1]
+  )
   -- Duplicates are refused (and reported) without a write.
   fake:expect("dataBreakpointInfo", { name = "count", frameId = 11 })
   assert(dispatch("watch", 2))
@@ -204,7 +213,7 @@ H.run(function()
   H.eq("Data breakpoint already exists", watch:row(2).node.error)
   fake:event(s, "breakpoint", { reason = "changed", breakpoint = { id = 6, verified = true } })
   fake:deliver()
-  assert(draw():find("[enabled] data count", 1, true))
+  assert(draw():find("[enabled] write count", 1, true))
 
   -- Disable, re-enable and delete without touching other breakpoints.
   local row = panel:row(2)
@@ -213,7 +222,7 @@ H.run(function()
   assert(panel:enable(row))
   fake:reply(#fake.log, { breakpoints = { { id = 6, verified = true } } })
   fake:deliver()
-  assert(draw():find("[disabled] data pair", 1, true))
+  assert(draw():find("[disabled] read/write pair", 1, true))
   fake:expect("setDataBreakpoints", {
     breakpoints = { { dataId = "0x2000", accessType = "readWrite" }, { dataId = "g:count", accessType = "write" } },
   })
@@ -234,7 +243,10 @@ H.run(function()
   fake:deliver()
   draw()
   assert(not panel:row(3))
-  assert(not panel:open(panel:row(2)), "data rows have no location")
+  -- Open shows the full target and access the narrow rail may clip.
+  assert(panel:open(panel:row(2)))
+  H.eq(vim.log.levels.INFO, infos[#infos][2])
+  H.eq("Data breakpoint: pair\nBreak on: read/write\nTarget: pair (8 bytes)\nStatus: enabled", infos[#infos][1])
   H.eq(before, entries, "source breakpoints untouched")
 
   -- Data IDs belong to their session: a reply from another run is refused,
@@ -262,12 +274,30 @@ H.run(function()
   assert(ok, why)
   fake:reply(#fake.log, { breakpoints = { { id = 9, verified = true } } })
   fake:deliver()
-  assert(draw():find("data x", 1, true))
+  assert(draw():find("[enabled] write x", 1, true))
+  -- Long Unicode names are clipped by display cells so access and state stay
+  -- in view; the full name and description remain one <CR> away.
+  local long = "größe_日本語_変数名_とても長い名前"
+  fake:expect("setDataBreakpoints", {
+    breakpoints = { { dataId = "0x3", accessType = "write" }, { dataId = "0x4", accessType = "read" } },
+  })
+  ok, why =
+    panel:add_data({ session = s, dataId = "0x4", accessType = "read", name = long, description = "4 bytes at 0x4" })
+  assert(ok, why)
+  fake:reply(#fake.log, { breakpoints = { { id = 9, verified = true }, { id = 10, verified = true } } })
+  fake:deliver()
+  draw()
+  local line = api.nvim_buf_get_lines(panel.buf, 1, 2, false)[1]
+  local shown = line:match("^%[enabled%] read (.-) · 4 bytes at 0x4$")
+  assert(shown and shown:find("…$") and vim.fn.strdisplaywidth(shown) <= 24, line)
+  H.eq(1, vim.fn.stridx(long, (shown:gsub("…$", ""))) + 1, "clipped at a character boundary")
+  assert(panel:open(panel:row(2)))
+  assert(infos[#infos][1]:find("Data breakpoint: " .. long .. "\nBreak on: read\nTarget: 4 bytes at 0x4", 1, true))
   fake:expect("restart")
   s:request("restart", {})
   fake:reply(#fake.log, {})
   fake:deliver()
-  assert(not draw():find("data x", 1, true), "restart drops data breakpoints")
+  assert(not draw():find("write x", 1, true), "restart drops data breakpoints")
   H.eq({}, notes)
 
   keys:dispose()

@@ -156,7 +156,8 @@ condition, hit count and log message, offering only what the adapter advertises 
 empty input clears that field, disabled breakpoints stay disabled, and it is refused while run-to-cursor owns breakpoints.
 
 Data breakpoints: `B` on a Locals/Watch value row asks the adapter (`dataBreakpointInfo`) and offers only the access types it
-reports (needs `supportsDataBreakpoints`). They are listed in Breakpoints and dropped when the run ends or restarts, since
+reports (needs `supportsDataBreakpoints`). They are listed in Breakpoints as `[state] access variable · rejection ·
+description` (Enter shows the full target, access and rejection) and dropped when the run ends or restarts, since
 data IDs never outlive their session.
 
 Memory inspector: `m` on a Locals/Watch/Registers row with a `memoryReference` (paused, `supportsReadMemoryRequest`)

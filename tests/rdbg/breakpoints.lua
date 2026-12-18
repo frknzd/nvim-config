@@ -90,7 +90,10 @@ H.run(function()
       return true
     end,
   })
+  local wo = vim.wo[layout.breakpoints]
+  wo.number, wo.relativenumber, wo.signcolumn, wo.foldcolumn = true, true, "yes", "1"
   panel:attach(layout.breakpoints)
+  H.eq({ false, false, "no", "0", "" }, { wo.number, wo.relativenumber, wo.signcolumn, wo.foldcolumn, wo.statuscolumn })
   local function draw()
     panel:render(session:context())
     panel:decorate()

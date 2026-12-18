@@ -1,0 +1,392 @@
+"""Run via sh tests/rdbg-live/capture.sh --ui OUT (owns the tmux server)."""
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+
+from screen import SESSION, TMP, click, highlight, rpc, send, snap, tmux, wait
+
+ROOT = Path(__file__).resolve().parents[2]
+PROJECT = (TMP / "project").resolve()
+
+
+def launch():
+    data = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "nvim"
+    lldb = Path(os.getenv("RDBG_CODELLDB", data / "mason/bin/codelldb")).absolute()
+    if not lldb.is_file() or not (data / "lazy/nvim-dap").is_dir():
+        sys.exit("Install this config's plugins and CodeLLDB first (see tests/rdbg-ui).")
+    PROJECT.mkdir()
+    config = TMP / "config"
+    config.mkdir()
+    (config / "nvim").symlink_to(ROOT)
+    # Keep rust-analyzer/rustowl in project mode, without touching the playground.
+    (PROJECT / "Cargo.toml").write_text(
+        '[package]\nname="fixture"\nversion="0.1.0"\nedition="2021"\n'
+        '[[bin]]\nname="fixture"\npath="fixture.rs"\n'
+    )
+    # A blocking read gives F6 a deterministic target and tests real terminal input.
+    fixture = (ROOT / "tests/rdbg-live/fixture.rs").read_text()
+    source = fixture.replace("report(40);", '''report(40);
+    let mut line = String::new();
+    println!("rdbg input?");
+    std::io::stdin().read_line(&mut line).unwrap();
+    println!("received: {line}");''')
+    assert "BREAK HERE" in source.splitlines()[18] and source != fixture
+    (PROJECT / "fixture.rs").write_text(source)
+    subprocess.run(["rustc", "-g", PROJECT / "fixture.rs", "-o", PROJECT / "fixture"], check=True)
+    tmux(
+        "new-session", "-d", "-s", SESSION, "-x", "200", "-y", "50", "-c", PROJECT, "--",
+        "env", "TERM=tmux-256color", "COLORTERM=truecolor", "NVIM_APPNAME=nvim",
+        f"XDG_CONFIG_HOME={config}", f"XDG_STATE_HOME={TMP}/state", f"XDG_CACHE_HOME={TMP}/cache",
+        f"RDBG_CAPTURE_ROOT={ROOT}", f"RDBG_CODELLDB={lldb}", "nvim", "-n", "-i", "NONE",
+        "--listen", TMP / "nvim.sock", "fixture.rs", "-c",
+        'lua dofile(vim.env.RDBG_CAPTURE_ROOT .. "/tests/rdbg-ui/setup.lua")',
+    )
+
+
+def focus(view, *texts):
+    return wait(*texts, until=lambda _: rpc("luaeval(\"require('rdbg').handle().layout:active()\")") == view)
+
+
+def palette(label):
+    send(" dm")
+    wait("Debug Palette", until=lambda _: rpc("mode()") == "i")
+    send(label)
+    wait("> " + label)
+    send("Enter")
+    wait(until=lambda s: "Debug Palette" not in s)
+
+
+def resize(width, height, *texts, name=None):
+    tmux("resize-window", "-t", SESSION, "-x", str(width), "-y", str(height))
+    wait(*texts, until=lambda _: rpc('printf("%dx%d", &columns, &lines)') == f"{width}x{height}")
+    return snap(name or f"{width}x{height}")
+
+
+def layouts():
+    focus("source", "->L19", "fixture::calculate:", "rdbg start", "+ record")
+    wide = snap("200x50")
+    assert re.search(r"Source .*│ Assembly .*│ Stack", wide)
+    assert "│->^ fixture::calculate fixture.rs:19" in wide
+    assert "│ Output  REPL" in wide and ":>" not in wide
+    assert highlight("200x50", "L17 0x")[1] != highlight("200x50", "L18 0x")[1]
+    assert highlight("200x50", "L17 0x", 4)[0] != highlight("200x50", "L18 0x", 4)[0]
+    resize(120, 32, "Source  Assembly", "Stack", "Output")
+    resize(80, 24, "Memory  Stack", "Breakpoints  Output  REPL")
+    send("C-j")
+    focus("locals")
+    for view in ("watch", "registers", "memory", "stack", "threads", "breakpoints", "output", "repl", "locals"):
+        send("Tab")
+        focus(view)
+    send("C-k")
+    focus("source")
+    short = resize(80, 14, "Source +")
+    assert "Locals" not in short
+    send(" dm")
+    wait("Debug Palette", "Pause  [<F6>]", "disabled: Program is not running")
+    snap("short-palette")
+    send("Escape")
+    focus("source")
+    resize(200, 50, "->L19", "Stack  Threads", "+ record", name="wide-again")
+
+
+def assembly():
+    send("18Gzz")
+    wait("L17 0x", "L18 0x", until=lambda _: rpc('line(".")') == "18")
+    snap("from-source")
+    send("C-l")
+    focus("assembly", "[instruction]")
+    send("?; fixture.rs:17", "Enter", "jzz")
+    wait("L17 0x", "L18 0x", until=lambda _: "fixture.rs:17" in rpc('getline(line(".") - 1)'))
+    snap("from-assembly")
+    for name, selected, other, source, peer in (
+        ("from-source", "L18 0x", "L17 0x", "let mut delta", "let mut total"),
+        ("from-assembly", "L17 0x", "L18 0x", "let mut total", "let mut delta"),
+    ):
+        bg = highlight(name, selected, 4)[1]
+        assert bg != highlight(name, other, 4)[1]
+        assert bg == highlight(name, source)[1] != highlight(name, peer)[1]
+    pc = re.compile(r"-> *L19 (0x\w+)")
+    row = rpc('getline(".")')
+    for key, name in (("[a", "earlier"), ("]a", "later")):
+        size = int(rpc('line("$")'))
+        send(key)
+        wait(until=lambda s: pc.search(s) and int(rpc('line("$")')) > size)
+        assert rpc('getline(".")') == row
+        snap(name)
+    send(" d.")
+    focus("assembly", "L19 0x")
+    for key in ("F10", "F11"):
+        address = pc.search(wait(until=pc.search))[1]
+        send(key)
+        wait("paused: step", until=lambda s: pc.search(s) and pc.search(s)[1] != address)
+        snap("instruction-" + key)
+    send("C-h")
+    focus("source")
+
+
+def navigation():
+    click("Watch ")
+    focus("watch", "No watches")
+    click("Locals ")
+    focus("locals")
+    click("+ record")
+    wait("+ origin")
+    snap("mouse-expand")
+    send("h")
+    wait("+ record")
+    click("Stack  Threads")
+    click("fixture::report fixture.rs:41")
+    focus("stack", "inspecting", "^ fixture::report")
+    snap("caller")
+    send(" dk")
+    wait("^ fixture::main")
+    send(" dj")
+    wait("^ fixture::report")
+    send(" d.")
+    wait("->^ fixture::calculate")
+    send("2G", "Enter")
+    wait("^ fixture::report")
+    send(" d.")
+    wait("->^ fixture::calculate")
+    send("g?")
+    wait("Help · Stack", "Pause  [disabled: Program is not running]", "<F6>")
+    snap("help")
+    send("q")
+    focus("stack")
+    palette("Show REPL")
+    focus("repl", "dap>")
+    send("A")
+    wait(until=lambda _: rpc("mode()") == "i")
+    snap("repl")
+    send("C-h")
+    focus("locals")
+    send("C-l")
+    focus("repl")
+    send("C-k")
+    focus("stack")
+    palette("Show Watch")
+    focus("watch")
+    palette("Move view")
+    wait("Move Watch to pane")
+    send("navigation")
+    wait("> navigation (Stack")
+    send("Enter")
+    wait("Watch  Stack  Threads")
+    snap("moved")
+    palette("Reset layout")
+    focus("watch", "Locals  Watch")
+    palette("Zoom")
+    wait("No watches", until=lambda s: "Assembly" not in s)
+    snap("zoom")
+    palette("Zoom")
+    focus("watch", "Assembly")
+    send("q")
+    wait("KEEP THIS", until=lambda s: "Assembly" not in s)
+    send(" du")
+    focus("watch", "Assembly")
+
+
+def watches_memory():
+    send("i")
+    wait("Add watch")
+    send("rdbgMissing", "Enter")
+    wait("Enter to retry")
+    # The same error returns. Verify Enter actually issued a new request.
+    seq = 'luaeval("require(\'dap\').session().seq")'
+    before = int(rpc(seq))
+    send("2G", "Enter")
+    wait("Enter to retry", until=lambda _: int(rpc(seq)) > before)
+    snap("retry")
+    send("d")
+    wait("No watches")
+    send("i")
+    wait("Add watch")
+    send("total", "Enter")
+    wait(until=lambda s: re.search(r"^  total +40 ", s, re.M))
+    store, = (TMP / "state/nvim/rdbg").glob("*.json")
+    assert json.loads(store.read_text()) == ["total"]
+    send("2GB")
+    wait("Break on total", "readWrite")
+    snap("watch-access")
+    send("Escape", "Escape")
+    focus("watch")
+    send("BTab")  # tmux name for Shift-Tab (CSI Z)
+    focus("locals", "+ record")
+    send("4Gm")
+    page = focus("memory", "+0x00  28 00 00 00")
+    base = int(re.search(r"^0x[\da-fA-F]+", page, re.M)[0], 16)
+    snap("memory")
+    for key, offset in (("]m", 128), ("[m", 0)):
+        send(key)
+        wait("+0x00", until=lambda s: re.search(rf"^0x0*{base+offset:x}\b", s, re.M | re.I))
+        snap(f"memory-{offset}")
+    send("G")
+    wait("+0x7C")
+    send("F10")
+    wait("Stale snapshot", "Source fixture::calculate fixture.rs:20")
+    snap("memory-stale")
+    send("Tab")
+    focus("locals", "* 42")
+    snap("changed")
+
+
+def breakpoints():
+    send("4GB")
+    wait("Break on total", "2. write", "3. readWrite")
+    send("write")
+    wait("2/3")
+    send("Enter")
+    focus("locals")
+    palette("Show Breakpoints")
+    focus("breakpoints", "│[enabled] data", "[enabled] fixture.rs:19")
+    snap("data")
+    send("gge")
+    wait("Condition", "Hit count", "Log message")
+    snap("edit")
+    send("Enter")
+    wait("Condition at fixture.rs:19")
+    send("total == 40", "Enter")
+    wait("if total == 40")
+    snap("condition")
+    send("F5")
+    wait("paused: data breakpoint", "Source fixture::calculate", "* 45")
+    snap("write-stop")
+    send("2Gd")
+    wait(until=lambda s: "[enabled] data" not in s)
+    palette("Show Source")
+    focus("source")
+    send("19G")
+    palette("Edit breakpoint")
+    wait("Condition: total == 40")
+    send("Escape", "Escape")
+    focus("source")
+
+
+def execution():
+    for key, target in (("F11", 23), (" dO", 24), (" di", 25), ("C-F10", 29), (" dC", 32)):
+        if target >= 29:
+            send(f"{target}G")
+        send(key)
+        wait(f"Source fixture::calculate fixture.rs:{target}")
+        snap(f"step-{target}")
+    for line, field, value in ((33, "Log message", "rdbg-trace"), (35, "Hit count", "1")):
+        send(f"{line}G")
+        wait(until=lambda _: rpc('line(".")') == str(line))
+        palette("Edit breakpoint")
+        wait(f"Edit breakpoint fixture.rs:{line}", field)
+        send(field)
+        wait("1/3")
+        send("Enter")
+        wait(f"{field} at fixture.rs:{line}")
+        send(value, "Enter")
+        focus("source", f"fixture.rs:{line} ")
+    snap("log-and-hit")
+    send("F5")
+    wait("Source fixture::calculate fixture.rs:35", "35 hits 1", "│    rdbg-trace")
+    snap("hit-stop")
+    send("35G", "F9")
+    wait(until=lambda s: "35 hits 1" not in s)
+    send("S-F11")
+    wait("Source fixture::report fixture.rs:41")
+    click("Output  REPL")
+    focus("output", "│rdbg")
+    send("F5")
+    wait("running", "rdbg input?")
+    send("F6")
+    wait("paused: exception", "signal SIGSTOP")
+    snap("exception")
+    narrow = resize(34, 22, "paused: exception", name="exception-narrow")
+    assert "SIGSTOP" not in narrow
+    resize(200, 50, "signal SIGSTOP", "Stack", name="exception-wide")
+    send("F5")
+    wait("running", until=lambda s: "signal SIGSTOP" not in s)
+    palette("Show Output")
+    focus("output", "rdbg input?")
+    send("i")
+    wait(until=lambda _: rpc("mode()") == "t")
+    send("C-h")
+    focus("locals")
+    send("C-l")
+    focus("output")
+    send("i")
+    wait(until=lambda _: rpc("mode()") == "t")
+    send("hello", "Enter", "C-\\", "C-n")
+    wait("received: hello", "exited (0)")
+    snap("exit")
+    send("q")
+    wait("KEEP THIS", until=lambda s: "Assembly" not in s)
+
+
+def start(key):
+    send(key)
+    # rustaceanvim can discover Cargo targets asynchronously, even between runs.
+    if "1. rdbg-ui" in wait(until=lambda s: "1. rdbg-ui" in s or "paused:" in s):
+        send("Enter")
+    wait("paused: breakpoint", "->L19")
+
+
+def test():
+    wait("BREAK HERE", until=lambda _: rpc('exists(":Lazy")') == "2")
+    send(":vnew", "Enter", "iKEEP THIS", "Escape", "C-w", "p")
+    wait("KEEP THIS", "BREAK HERE", until=lambda _: rpc("&ft") == "rust")
+    layout = rpc("string(winlayout())")
+    snap("editor")
+    send("19G", "F9")
+    wait(" 19")
+    snap("breakpoint")
+    start("F5")
+    layouts()
+    assembly()
+    navigation()
+    watches_memory()
+    breakpoints()
+    execution()
+    assert rpc("string(winlayout())") == layout and rpc('tabpagenr("$")') == "1"
+    snap("restored")
+    for terminate in ("S-F5", " dt"):
+        start(" dc")
+        if terminate == "S-F5":
+            palette("Show Watch")
+            focus("watch", "if total == 40")
+            wait(until=lambda s: re.search(r"^  total +40 ", s, re.M))
+            snap("restart")
+        send(" do")
+        wait("Source fixture::report fixture.rs:41")
+        send(terminate)
+        wait("disconnected")
+        snap(terminate.strip())
+        send(" du")
+        wait("KEEP THIS")
+    send(" dD")
+    wait(until=lambda _: rpc('luaeval("vim.tbl_isempty(require(\'dap.breakpoints\').get())")') == "true")
+    send("19G db")
+    wait(" 19")
+    send(" db")
+    wait(until=lambda s: " 19" not in s)
+
+
+def cleanup():
+    # Let dap disconnect before the shell trap tears down the PTY, also on failure.
+    if (TMP / "nvim.sock").exists():
+        rpc('luaeval("vim.schedule(function() require(\'dap\').terminate() end) or 1")')
+        wait(until=lambda _: rpc('luaeval("require(\'dap\').session() == nil")') == "true")
+        rpc('luaeval("vim.schedule(function() vim.cmd(\'qa!\') end) or 1")')
+        wait(until=lambda _: tmux("display-message", "-t", SESSION, "-p", "#{pane_dead}").strip() == "1")
+
+
+for sig in (signal.SIGHUP, signal.SIGTERM):
+    signal.signal(sig, lambda signum, _: sys.exit(128 + signum))
+
+launch()
+try:
+    test()
+except Exception:
+    print(snap("failure"), file=sys.stderr)
+    raise
+finally:
+    cleanup()
+print("rdbg-ui: ok")

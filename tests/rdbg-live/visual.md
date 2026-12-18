@@ -20,6 +20,6 @@ Look for, at each size:
 - one status line in the Source winbar and one contextual footer;
 - source buffer real and unchanged; no stray windows.
 
-Still manual (not provable headless): mouse clicks in a real terminal, F-key passthrough
-(S-F5, S-F11, C-F10, macOS F11), and `Ctrl-hjkl` from the REPL and terminal under tmux.
-Record sign-off or defects in `bd notes nvim-s3r.19`.
+For the real LazyVim config, terminal keys (including modified F-keys), SGR mouse events,
+resize and ANSI assertions, run `sh tests/rdbg-live/capture.sh --ui /tmp/rdbg-ui-review`.
+See [manual.md](manual.md) for observed results and remaining hardware/desktop checks.

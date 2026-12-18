@@ -575,6 +575,7 @@ function Controls:palette()
 
   local prompt_buf = api.nvim_create_buf(false, true)
   vim.bo[prompt_buf].bufhidden = "wipe"
+  vim.b[prompt_buf].completion = false -- blink must not consume Enter to complete a filter
   vim.bo[prompt_buf].filetype = "rdbg_palette_prompt"
 
   local list_buf = api.nvim_create_buf(false, true)

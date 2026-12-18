@@ -1,76 +1,50 @@
-# rdbg manual gate (nvim-s3r.17)
+# rdbg terminal gate (nvim-s3r.17 / nvim-9rl)
 
-**Status: OPEN. No interactive terminal was available to the author, so every item in the
-"Manual checklist" is UNOBSERVED.** Do not treat the automated results as sign-off.
+**Partially observed, 2026-12-18.** Run from the checkout root:
 
-## Automated (observed, 2026-12-18, nvim v0.13.0, macOS, `TERM=xterm-kitty`, tmux 3.8a installed, run from a git worktree)
+```sh
+sh tests/rdbg-live/capture.sh --ui /tmp/rdbg-ui-review
+```
 
-| Command | Result |
-| --- | --- |
-| `sh tests/run.sh` | exit 0; config, groove, linestrip, diagbox, clojure-completion, structural-editing, neon and 18 `tests/rdbg/*` ok |
-| `sh tests/rdbg-live/run.sh --configured` (plain) | exit 1: `configured` FAIL, `rdbg not from checkout: ~/.config/nvim/lua/rdbg/init.lua`. Expected in a worktree: the configured nvim loads the live config, not this checkout. All other checks ok |
-| `d=$(mktemp -d); ln -s "$PWD" $d/nvim; XDG_CONFIG_HOME=$d sh tests/rdbg-live/run.sh --configured` | exit 0: offline, configured, live smoke/workspace/cpp/python/node/e2e, screens all ok. e2e: auto_show, watch, latency (render after last reply median 0.5 ms, step round trip median 11 ms), output, asm mnemonic, source<->asm sync, stack switch, expand, set_variable, instruction step/breakpoint, exit_snapshot |
+[Harness, prerequisites and limits](../rdbg-ui/README.md). OBSERVED below means the configured
+Neovim TUI in a private tmux PTY, *not* a human pressing hardware keys. macOS arm64, nvim 0.13.0,
+tmux 3.8a (private config, default extended-keys, `TERM=tmux-256color`, `COLORTERM=truecolor`;
+outer environment `xterm-kitty`), rustc 1.100.1, CodeLLDB 1.12.3. Kitty remote control was not
+reachable; no desktop screenshots. Each named frame has `.txt` and `.ansi` files in the output
+directory. A successful run checks the assertions, **not** absence of the defects below.
 
-Automated screen captures (isolated tmux server, `tests/rdbg-live/capture.sh`; fixture.rs, not `mix()`) were *read as text*
-only: 200x50 showed Source | Assembly | Stack on top, Locals and Output below; 80x24 showed Source above a
-tabbed dock (Locals Watch Registers Stack Threads Breakpoints Output REPL) with footer
-`<F5> continue · <F10> Step over · ...`. Groove colours, readability and real-terminal behaviour were NOT judged.
-Observation: at 200x50 Output got a narrow column (~50 cols) while Locals was wide; confirm proportions by eye.
+## Observed walkthrough — temporary `fixture.rs`, not the playground
 
-Not covered by any automation: key delivery from a real terminal, mouse, tmux navigation, original-layout restoration by eye.
+| Area | OBSERVED in the command above | Limit / follow-up |
+| --- | --- | --- |
+| Launch | `editor` → `breakpoint` → `200x50`: F9 sign at line 19, F5 launches, one debug tab, Source focused, `paused: breakpoint`, function/file:line and real `total=40`, `delta=2`. | The test supplies the target; it selects `rdbg-ui` if Cargo discovery also offers targets. |
+| Resize | `200x50`: Source / Assembly / Stack above Locals and Output. `120x32`: Source/Assembly share a pane. `80x24`: Source above one dock; Tab reaches all nine tools, including Memory. `80x14`: Source only, palette still usable. `wide-again`: splits return. | **Broken:** Source cursor moved 19→11→7, PC offscreen in compact (nvim-t1h). A short Output line became `rdbg` instead of `rdbg start` (nvim-amp). |
+| Assembly | Function header `fixture::calculate:`, `; fixture.rs:…`, `->` and `L19`. ANSI checks distinguish L17/L18 label backgrounds and instruction foregrounds. Moving Source to 18 and browsing Assembly at L17 moves the shared highlight both ways (`from-source`, `from-assembly`). `[a` and `]a` grow the model while retaining the browsed instruction and PC (`earlier`, `later`). | Fixed backwards CodeLLDB request and stray `>` tab marks. Relative gutters still compete with source labels (nvim-8eu); navigating by source run is missing (nvim-t91). |
+| Step and run | `instruction-F10` and `instruction-F11` advance PC within line 19. F10 from Memory steps by line; F11 in Source and Space-dO/di step by line. Ctrl-F10 and Space-dC run to 29 and 32. Shift-F11 and Space-do return to `report` at 41. Shift-F5 and Space-dt disconnect. Space-dc starts again; Space-db toggles a sign and Space-dD clears. | The `[instruction]` badge also shows with Source focused (nvim-nje). |
+| Stack / mouse | No Stack gutter (`│->^`); SGR clicks switch tabs, expand `record`, select `report`; Enter inspects caller (`caller`), Space-dk/dj inspect main/report, Space-d. returns to PC. | **Broken in a separate probe:** rapid double click on disclosure entered Visual, not inspect (nvim-7m9). |
+| Controls | `g?` → `help`, q closes help. Space-dm filters commands, Esc cancels, move Watch to navigation, reset, zoom/restore (`moved`, `zoom`); q in Watch hides, Space-du restores mid-stop. Tab and Shift-Tab cycle; Ctrl-j/k and Ctrl-l/h navigate from Source/tools. REPL insert Ctrl-h and terminal Ctrl-h move left; Ctrl-l returns. | Fixed blink completion taking palette Enter. Contextual hints briefly appeared then gave way to lualine, even at 80 columns (nvim-wb0). Selected labels alone don't distinguish focus. |
+| Watches / changes | `i` adds an invalid expression; `Enter to retry` returns after Enter and a new DAP request (`retry`); `d` deletes. `total` evaluates to 40, isolated state JSON checked and value visible after relaunch (`restart`). `changed` shows `* 42`. | Same nvim process; not a cross-process persistence test. |
+| Breakpoint editor | `e` in Breakpoints offers all three fields (`edit`); set `total == 40`, inspect through Source palette, cancel; retained condition and hit on next run. Source palette created a logpoint at 33 and hit count 1 at 35; REPL printed `rdbg-trace` without a stop at 33, stopped at 35 (`log-and-hit`, `hit-stop`). | Fixed unnecessary Breakpoints gutter. Did not test a false condition or N>1. |
+| Data breakpoints | `B` on Watch and Locals offered read/write/readWrite; cancelled Watch prompt, picked write in Locals. Listed (`data`), stopped at `paused: data breakpoint` with `* 45` (`write-stop`), then deleted. | `write` truncated to `wri` even at wide size (nvim-3n4). |
+| Memory | `m` on Locals total: base address, `+0x00  28 00 00 00` through `+0x7C`. `]m` advances exactly 128 bytes, `[m` returns; after F10 `Stale snapshot` (`memory*`). | Four bytes/row waste wide space (nvim-qcd). |
+| Pause / exception | F6 at blocking stdin stops in `read`: `paused: exception Signal: signal SIGSTOP`, Assembly still populated, `No readable source for this frame`. At 34×22 only `paused: exception` remains; enlarging restores the message and F5 clears it (`exception*`). Palette/help show F6 disabled while paused. | A real signal exception, not a Rust panic or a nested exception details payload. |
+| Terminal / exit | Output `i`, send `hello`, Ctrl-\\ Ctrl-n; `received: hello`, `exited (0)` and stale snapshot remain until q. `restored` has original window IDs/layout, one tab, unsaved `KEEP THIS` split and working leader keys. | **Conflicting status:** Output also printed `EOF while parsing a value` and `[Process exited 1]` (nvim-ai1). Layout restoration does not imply cursor restoration. |
 
-## Manual checklist (all UNOBSERVED; record terminal, `$TERM`, tmux version, result per line)
+## UNOBSERVED — human checks still open
 
-Environment to record: terminal emulator + version, `$TERM`, inside tmux? (`tmux -V`, `extended-keys`), macOS fn-key setting, nvim version.
+Record terminal emulator/version, `$TERM`, tmux `extended-keys`, macOS fn-key setting and nvim version.
+Keep nvim-s3r.17 open until manual sign-off. Don't edit the playground repository.
 
-Setup: `cd ~/Workspace/dbg-playground && nvim src/main.rs` (do not edit that repo). Before launching, note the tab list and
-window layout (`:tabs`, `:ls`) to compare at the end.
+- [ ] `cd ~/Workspace/dbg-playground && nvim src/main.rs`: note `:tabs`, `:ls` and original view. Wide and compact, F9 on `let m = mix(4, 5);` and `let s = a + b;`, F5, pick the real project target. F11 into `mix`; check `a=4 b=5`, F10 through `s=9`, `p=27`, branch returns `23`. Try `a + b`, `s * 3` watches, deletion and persistence in another nvim process.
+- [ ] Physical F5/F6/F9/F10/F11, Shift-F5/Shift-F11/Ctrl-F10 and macOS F11 capture. Test F17/F23/F34 aliases if needed. Harness sends named tmux keys (Shift-Tab = `BTab`), bypassing the OS and outer emulator.
+- [ ] Personal tmux navigation and real mouse: Ctrl-h/j/k/l in all modes and across actual panes, double click, native split drag, keep manual widths across hide/resize. Try q in every tool, confirm Source q and ordinary maps unchanged. Confirm perceived Groove contrast, muted types and focus by eye.
+- [ ] Other editor edge cases: disabled or unsupported breakpoint fields, empty clears, false conditions and repeated hits, refusal during run-to-cursor, data breakpoint expiration on restart, unsupported adapters, unreadable `??` bytes and memory from Watch/Registers, running Assembly paging disabled.
+- [ ] A Rust panic or JS exception with nested details; source-less stack selection with `[no source]` and editable Source untouched. Pre-launch TypeScript breakpoint binding and user-specified `outFiles` / `__workspaceFolder` in the configured TUI.
+- [ ] Compare original tabs, buffers, views, maps and unsaved text on dismissal, edit/write a disposable file, check hidden exit and no unwanted reopen.
 
-### Walkthrough of `mix()` (wide, then compact)
+## Other automation (not terminal-key evidence)
 
-1. [ ] Put the cursor on `let m = mix(4, 5);` in `main`; `<F9>`: breakpoint sign appears. Also `<F9>` inside `mix` (line `let s = a + b;`).
-2. [ ] `<F5>` (or `<leader>dc`) and pick the debug target. Workspace opens once in a new tab; Source focused at the stop; winbar shows phase/reason, function, file:line.
-3. [ ] Wide (>=160x38): Source | Assembly | Stack on top, inspector under Source+Assembly, Output under Stack.
-4. [ ] `<F11>` into `mix`: Locals show `a=4 b=5`; step with `<F10>`: `s=9`, `p=27` are marked `*` as they change; branch `p > 20` taken -> returns `27 - 4 = 23` (matches test `mix_branches`).
-5. [ ] Assembly: rows coloured per source line, `L<line>` labels, function header, `->` at PC. Move cursor in Source: Assembly highlights the matching rows; move in Assembly: Source line highlights.
-6. [ ] Focus Assembly; `<F10>`/`<F11>` step by instruction (winbar `[instruction]` badge); focus Source; they step by line.
-7. [ ] `<leader>dm`: palette lists actions with keys; try Zoom, Move view (e.g. Watch to Call Stack pane), Reset layout; Esc/`q` cancel restores focus.
-8. [ ] Watch: `i`, add `a + b`; value updates on step. Add `s * 3`. Select the root row, `d`: removed. Check `~/.local/state/nvim/rdbg/<sha256>.json` updated, persists across a new session.
-9. [ ] Call Stack: `<CR>` on caller frame inspects it (marker `^`), execution unchanged; `<leader>d.` returns to PC; `<leader>dj/dk` move frames.
-10. [ ] `<F6>` pauses a running program (e.g. while continuing in a long loop); `<F5>` resumes.
-11. [ ] `<S-F11>` steps out to `main`; `<C-F10>` on a later line runs to cursor.
-12. [ ] Resize to 80x24 (or `tmux resize`): compact layout, Source above a tabbed dock; every view reachable via `<Tab>`/palette, footer fits one line, no clipped tab row. Step focus stays in Source/dock as before. Enlarge again: layout returns to wide, native resizes kept.
-13. [ ] Very short (<16 lines): Source only; palette still works.
-
-### Newer features (all UNOBSERVED; see README "Debugger workspace")
-
-14. [ ] Assembly paging: paused in Assembly, `[a` / `]a` load earlier/later instructions; the PC marker, browsed row and selected frame stay put; no effect while running.
-15. [ ] Exception details: stop on a panic/exception (e.g. node `throw`, or a Rust panic with exception breakpoints); Source winbar shows `paused: <reason> type: message (details)`; narrow the window and it degrades to message, then reason only; `<F5>`/new stop clears it.
-16. [ ] Breakpoint editor: `e` on a Breakpoints row sets a condition (`a > 4`), hit count and log message; each takes effect (stops only when true / Nth hit / logs without stopping); empty input clears a field; Esc changes nothing; a disabled breakpoint stays disabled. From Source, `<leader>dm` -> edit breakpoint on the cursor line works. Unsupported fields are not offered; refused during run-to-cursor.
-17. [ ] Data breakpoints: `B` on a Locals and a Watch value row offers only the adapter's access types; picking one lists it in Breakpoints and stops on write. After the program exits/restarts it is gone. Adapters without support show a disabled reason.
-18. [ ] Memory inspector: `m` on a Locals/Watch/Registers row (pointer, e.g. `&buf`) opens Memory showing 128 bytes, base address, relative hex offsets, `??` for unreadable; `[m` / `]m` page back/forward; after a step the stale page is not reused.
-19. [ ] js-debug enrichment: in a TypeScript/pwa-node project, set a breakpoint in a `.ts` file *before* launch, `<F5>`; it binds (not grey/pending) and hits. A config with its own `outFiles`/`__workspaceFolder` is left unchanged.
-20. [ ] `<F6>` pause: also check it is a no-op/disabled reason when nothing is running and the palette lists it.
-
-### Keys (record pass/fail and what the terminal sent)
-
-- [ ] `<F5> <F6> <F9> <F10> <F11>` plain.
-- [ ] Modified: `<S-F5>`, `<S-F11>`, `<C-F10>`; if dead, confirm `<F17>/<F23>/<F34>` and the `<leader>dt/do/dC` fallbacks work. macOS F11 / fn behaviour.
-- [ ] `<C-h/j/k/l>` from Source, Output/REPL (normal and insert) and the program terminal (terminal mode), under tmux with vim-tmux-navigator.
-- [ ] `q` in each tool window hides without killing the program (`<leader>du` restores, same layout); `q` in Source is unmapped.
-- [ ] `<Tab>/<S-Tab>` cycle views inside a pane; `g?` shows keys.
-- [ ] Mouse: click tab labels, disclosure triangles, stack frames; double-click; drag a split border (native, not swallowed).
-- [ ] Keyboard-only route from Source to a tool window and back (`<leader>dm`, `<C-l>`/`<C-j>`, `<Tab>`, `<C-h>`/`<C-k>`).
-
-### Appearance and restoration
-
-- [ ] Groove readability: PC/selected rows, changed `*`, muted types, assembly row colours at 200x50, 120x35, 80x24; focus colour only on the active pane.
-- [ ] Terminal passthrough: type into the program in Output (`i`), program output appears; Esc/`<C-\><C-n>` still works.
-- [ ] Exit: let the program finish: workspace stays with final snapshot and exit status; `q` dismisses; it does not reopen.
-- [ ] Dismiss: original tab(s), windows, maps, buffers and unsaved edits intact; normal editing, `:w`, `<leader>` maps work; compare with the pre-launch `:tabs`/`:ls`.
-- [ ] Source-less frame (step into std, e.g. via the stack bottom): `[no source]` in Call Stack, Assembly usable, Source untouched.
-
-### Outstanding
-
-Everything above. When done, replace `[ ]` with `[x]` plus environment and date, and record the outcome in `bd note nvim-s3r.17` / `nvim-s3r.19`.
-
+`sh tests/run.sh` runs offline regressions. `sh tests/rdbg-live/run.sh --configured` previously passed
+with the checkout as `XDG_CONFIG_HOME/nvim` (2026-12-18; Rust, C++, Python, Node, e2e and clean
+previews). Without that symlink a worktree may fail the checkout identity check against
+`~/.config/nvim`. See [visual.md](visual.md) for the separate `--clean` preview review.

@@ -51,7 +51,11 @@ H.run(function()
   end
   vim.notify = function() end
   docs.setup()
+  vim.wo[win].list = true
+  vim.wo[origin].list = true
   panel:attach(win)
+  H.eq(false, vim.wo[win].list, "assembly tabs are separators, not listchars")
+  H.eq(true, vim.wo[origin].list, "source whitespace display unchanged")
   local buf = api.nvim_win_get_buf(win)
   H.eq("dap-disassembly", vim.bo[buf].filetype)
   local function lines()
@@ -257,7 +261,7 @@ H.run(function()
     fake:expect("disassemble", {
       memoryReference = edge,
       instructionOffset = before and -64 or 1,
-      instructionCount = 64,
+      instructionCount = before and 65 or 64, -- CodeLLDB needs the anchor in a backwards reply
       resolveSymbols = true,
     })
     assert(vim.fn.maparg(before and "[a" or "]a", "n", false, true).callback())

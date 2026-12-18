@@ -190,6 +190,8 @@ function Panel:attach(win)
   end
   self.win, self.tab = win, api.nvim_win_get_tabpage(win)
   api.nvim_win_set_buf(win, self.buf)
+  -- Keep raw tabs for asmdoc, but don't render the editor's listchars between columns.
+  vim.wo[win][0].list = false
   if self.view then
     api.nvim_win_call(win, function()
       vim.fn.winrestview(self.view)
@@ -425,7 +427,9 @@ function Panel:page(ctx, direction)
   self.cancel = self.session:request(ctx, "disassemble", {
     memoryReference = edge.address,
     instructionOffset = before and -page_size or 1,
-    instructionCount = page_size,
+    -- CodeLLDB rejects a backwards range ending before its anchor. Include it;
+    -- decode drops the overlap against the existing address index.
+    instructionCount = before and page_size + 1 or page_size,
     resolveSymbols = true,
   }, function(err, body)
     if self.paging ~= token then

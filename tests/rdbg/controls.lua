@@ -564,6 +564,7 @@ H.run(function()
 
   -- 7. Fuzzy palette: search, disabled action, special chars, cancel & focus restoration
   local pal = controls:palette()
+  H.eq(false, vim.b[pal.prompt_buf].completion, "editor completion must not intercept palette Enter")
   assert(pal and api.nvim_win_is_valid(pal.prompt_win) and api.nvim_win_is_valid(pal.list_win), "palette floats opened")
   -- Search with Lua pattern metacharacters must not error
   pal:filter("%[().*+-?%{oops}")

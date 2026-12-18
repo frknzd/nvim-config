@@ -3,6 +3,7 @@
 #
 # Usage:
 #   sh tests/rdbg-live/capture.sh <preview.lua> <out_dir>
+#   sh tests/rdbg-live/capture.sh --ui <out_dir>  # configured, key-driven suite
 #
 # Environment overrides:
 #   RDBG_CAPTURE_SIZES    Space-separated WxH list (default: "200x50 120x35 80x24")
@@ -32,7 +33,7 @@ die() {
 }
 
 usage() {
-  printf 'Usage: sh tests/rdbg-live/capture.sh <preview.lua> <out_dir>\n' >&2
+  printf 'Usage: sh tests/rdbg-live/capture.sh <preview.lua|--ui> <out_dir>\n' >&2
   exit 2
 }
 
@@ -40,11 +41,6 @@ usage() {
 
 preview_arg=$1
 out_arg=$2
-
-[ -f "$preview_arg" ] && [ -r "$preview_arg" ] || {
-  printf 'capture.sh: preview script not found or unreadable: %s\n' "$preview_arg" >&2
-  exit 2
-}
 
 command -v nvim >/dev/null 2>&1 || {
   printf 'capture.sh: nvim not found in PATH\n' >&2
@@ -56,8 +52,14 @@ command -v tmux >/dev/null 2>&1 || {
 }
 
 root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-preview_dir=$(CDPATH= cd -- "$(dirname "$preview_arg")" && pwd)
-preview_path="$preview_dir/$(basename "$preview_arg")"
+if [ "$preview_arg" != --ui ]; then
+  [ -f "$preview_arg" ] && [ -r "$preview_arg" ] || {
+    printf 'capture.sh: preview script not found or unreadable: %s\n' "$preview_arg" >&2
+    exit 2
+  }
+  preview_dir=$(CDPATH= cd -- "$(dirname "$preview_arg")" && pwd)
+  preview_path="$preview_dir/$(basename "$preview_arg")"
+fi
 
 mkdir -p "$out_arg"
 out_dir=$(CDPATH= cd -- "$out_arg" && pwd)
@@ -90,6 +92,11 @@ set -g escape-time 0
 set -g default-terminal "tmux-256color"
 set -as terminal-features ",*:RGB"
 EOF
+
+if [ "$preview_arg" = --ui ]; then
+  python3 -EB "$root/tests/rdbg-ui/run.py" "$tmp_dir" "$out_dir"
+  exit
+fi
 
 cat >"$bootstrap" <<'EOF'
 vim.o.termguicolors = true

@@ -574,6 +574,9 @@ function Panel:attach(win)
   end
   self.win = win
   api.nvim_win_set_buf(win, self.buf)
+  -- As in Stack, inherited editor gutters steal space from the actual locations.
+  local wo = vim.wo[win][0]
+  wo.number, wo.relativenumber, wo.signcolumn, wo.foldcolumn, wo.statuscolumn = false, false, "no", "0", ""
   if self.view then
     api.nvim_win_call(win, function()
       vim.fn.winrestview(self.view)

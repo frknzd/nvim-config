@@ -123,6 +123,13 @@ local function attach(self, win)
       end,
     })
   end
+  if not self.resized then
+    self.resized = api.nvim_create_autocmd("WinResized", {
+      callback = function()
+        self:_reflow()
+      end,
+    })
+  end
   self.win = win
   if not attached(self) then
     api.nvim_win_set_buf(win, self.buf)
@@ -482,17 +489,34 @@ local function paint(self)
   restore(self)
 end
 
+local function layout(self)
+  self.rows, self.index, self.loading, self.truncated = {}, {}, false, false
+  self.entries, self.lines, self.header = {}, {}, self.opts.grid and 0 or 1
+  flatten(self, self.nodes, nil, 0)
+  paint(self)
+  self.width = api.nvim_win_get_width(self.win)
+end
+
 function Tree:render(win, nodes, ctx)
   assert(not self.disposed)
   remember(self)
   attach(self, win == 0 and api.nvim_get_current_win() or win)
   self.record = begin_stop(self, ctx)
   self.nodes, self.ctx = nodes, ctx
-  self.rows, self.index, self.loading, self.truncated = {}, {}, false, false
-  self.entries, self.lines, self.header = {}, {}, self.opts.grid and 0 or 1
-  flatten(self, nodes, nil, 0)
-  paint(self)
+  layout(self)
   return self.rows
+end
+
+-- Column widths and the register grid depend on the window width; redo the
+-- layout from the same nodes when the window is resized (no new requests).
+function Tree:_reflow()
+  if self.disposed or not self.nodes or not attached(self) then
+    return
+  end
+  if api.nvim_win_get_width(self.win) ~= self.width then
+    remember(self)
+    layout(self)
+  end
 end
 
 local function target(self, row)
@@ -610,6 +634,10 @@ function Tree:dispose()
   end
   self:detach()
   self.disposed = true
+  if self.resized then
+    pcall(api.nvim_del_autocmd, self.resized)
+    self.resized = nil
+  end
   if self.buf and api.nvim_buf_is_valid(self.buf) then
     api.nvim_buf_delete(self.buf, { force = true })
   end

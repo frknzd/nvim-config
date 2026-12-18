@@ -286,8 +286,9 @@ H.run(function()
   assert(ok, why)
   fake:reply(#fake.log, { breakpoints = { { id = 9, verified = true }, { id = 10, verified = true } } })
   fake:deliver()
+  vim.o.columns = 200 -- room for the full label beside the always-shown setting columns
   draw()
-  local line = api.nvim_buf_get_lines(panel.buf, 2, 3, false)[1]
+  local line = vim.trim(api.nvim_buf_get_lines(panel.buf, 2, 3, false)[1])
   local shown = line:match("^☑ ● read (.-) · 4 bytes at 0x4$")
   assert(shown and shown:find("…$") and vim.fn.strdisplaywidth(shown) <= 24, line)
   H.eq(1, vim.fn.stridx(long, (shown:gsub("…$", ""))) + 1, "clipped at a character boundary")

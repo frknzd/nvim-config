@@ -623,8 +623,8 @@ function Panel:attach(win)
 end
 
 -- VS Breakpoints window: enabled checkbox, state glyph, then aligned
--- Location / Condition / Hit Count / Log columns (setting columns appear once
--- any breakpoint uses them) and the adapter's rejection message, dimmed.
+-- Location / Condition / Hit Count / Log columns (always shown, like VS) and
+-- the adapter's rejection message, dimmed.
 local GLYPHS = { enabled = "●", pending = "◌", unverified = "", disabled = "○" }
 local COLUMNS = {
   { key = "location", title = "Location" },
@@ -654,7 +654,7 @@ function Panel:render()
   local view = api.nvim_win_call(win, vim.fn.winsaveview)
   local selected = self.rows[view.lnum]
   local list, run, data = rows(self)
-  local cells, used = {}, { location = true }
+  local cells = {}
   for i, row in ipairs(list) do
     local item = row.data
     local state, group = status(item, row.address and run or row.watchpoint and data or nil)
@@ -673,19 +673,14 @@ function Panel:render()
       logMessage = oneline(item.logMessage),
       message = state == "unverified" and oneline(item.state.message) or "",
     }
-    for _, column in ipairs(COLUMNS) do
-      used[column.key] = used[column.key] or cell[column.key] ~= ""
-    end
     cells[i] = cell
   end
   local shown, widths = {}, {}
   for _, column in ipairs(COLUMNS) do
-    if used[column.key] then
-      shown[#shown + 1] = column
-      widths[column.key] = vim.fn.strdisplaywidth(column.title)
-      for _, cell in ipairs(cells) do
-        widths[column.key] = math.max(widths[column.key], vim.fn.strdisplaywidth(cell[column.key]))
-      end
+    shown[#shown + 1] = column
+    widths[column.key] = vim.fn.strdisplaywidth(column.title)
+    for _, cell in ipairs(cells) do
+      widths[column.key] = math.max(widths[column.key], vim.fn.strdisplaywidth(cell[column.key]))
     end
   end
   -- Long locations (data breakpoint labels) must not push setting columns off

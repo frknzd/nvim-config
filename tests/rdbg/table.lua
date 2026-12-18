@@ -230,6 +230,13 @@ H.run(function()
   -- cell = gutter + 4-wide name + " = " + 18-wide value = 26 (+1 gap): 2 columns in 78.
   H.eq("  x0   = 0x0000000000000000  x1   = 0x0000000000000001", gline(2))
   H.eq("x0", grid:row(2).node.name, ":row(line) keeps returning the first cell")
+  -- Resizing reflows the grid from the same nodes, without a new render.
+  api.nvim_win_set_width(gwin, 140)
+  vim.api.nvim_exec_autocmds("WinResized", {})
+  H.eq("  x0   = 0x0000000000000000  x1   = 0x0000000000000001  x2   = 0x0000000000000002  x3   = 0x0000000000000003  x4   = 0x0000000000000004", gline(2), "reflow on resize")
+  api.nvim_win_set_width(gwin, 80)
+  vim.api.nvim_exec_autocmds("WinResized", {})
+  H.eq("  x0   = 0x0000000000000000  x1   = 0x0000000000000001", gline(2), "reflow back")
   H.eq("x0", grid:row_at(2, 0).node.name)
   local x1 = grid:row_at(2, 30)
   H.eq("x1", x1.node.name)

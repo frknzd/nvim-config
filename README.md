@@ -246,17 +246,16 @@ shows limited variables. JS/Python/C++ are exercised by `tests/rdbg-live/`.
 ### Verification
 
 Offline (headless, no adapters; nonzero exit on failure): `sh tests/run.sh`.
-Live (real CodeLLDB, js-debug, debugpy, isolated tmux screen captures at 200x50, 120x35, 80x24):
+Live (real CodeLLDB, js-debug, debugpy, end-to-end latency):
 
 ```sh
 sh tests/run.sh
-sh tests/rdbg-live/run.sh --configured [out_dir]   # summary.md, per-check logs, screens/
+sh tests/rdbg-live/run.sh --configured [out_dir]   # summary.md, per-check logs
 ```
 
 `--configured` loads the user's configuration and asserts `rdbg` comes from this checkout, so it fails when run from a
 worktree against `~/.config/nvim`. From a worktree use
 `d=$(mktemp -d); ln -s "$PWD" $d/nvim; XDG_CONFIG_HOME=$d sh tests/rdbg-live/run.sh --configured`.
-Interactive checks (F-key passthrough, mouse, tmux navigation) are listed, with status, in `tests/rdbg-live/manual.md`.
 
 ## Completion & LSP (`lsp.lua`)
 
@@ -303,4 +302,4 @@ Most custom work lives here.
 | `clojure-completion.lua` | completion filtering and namespace discovery |
 | `structural-editing.lua` | paredit insert-mode behaviour |
 | `rdbg/*.lua` | offline rdbg modules and the composed workspace against a fake nvim-dap |
-| `rdbg-live/*.lua` | opt-in: real adapters, latency, terminal captures (`tests/rdbg-live/run.sh`) |
+| `rdbg-live/*.lua` | opt-in: real adapters and latency (`tests/rdbg-live/run.sh`) |

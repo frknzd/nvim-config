@@ -49,7 +49,14 @@ def launch():
 
 
 def focus(view, *texts):
-    return wait(*texts, until=lambda _: rpc("luaeval(\"require('rdbg').handle().layout:active()\")") == view)
+    def focused(screen):
+        return (
+            re.findall(r"▶([a-z]+)", screen.lower()) == [view]
+            and screen.count("[F10/F11: instruction]") == int(view == "assembly")
+            and rpc("luaeval(\"require('rdbg').handle().layout:active()\")") == view
+        )
+
+    return wait(*texts, until=focused)
 
 
 def palette(label):
@@ -70,19 +77,29 @@ def resize(width, height, *texts, name=None):
 def layouts():
     focus("source", "->L19", "fixture::calculate:", "rdbg start", "+ record")
     wide = snap("200x50")
-    assert re.search(r"Source .*│ Assembly .*│ Stack", wide)
+    assert re.search(r"\[F10/F11: line\] ▶Source .*│ Assembly .*│ Stack", wide)
     assert "│->^ fixture::calculate fixture.rs:19" in wide
     assert "│ Output  REPL" in wide and ":>" not in wide
     assert highlight("200x50", "L17 0x")[1] != highlight("200x50", "L18 0x")[1]
     assert highlight("200x50", "L17 0x", 4)[0] != highlight("200x50", "L18 0x", 4)[0]
     resize(120, 32, "Source  Assembly", "Stack", "Output")
     resize(80, 24, "Memory  Stack", "Breakpoints  Output  REPL")
+    focus("source")
+    click("Assembly ")
+    focus("assembly")
+    send(" dm")
+    wait("Debug Palette", until=lambda s: "▶Assembly" not in s and "[F10/F11: instruction]" not in s)
+    send("Escape")
+    focus("assembly")
+    snap("compact-assembly")
     send("C-j")
     focus("locals")
     for view in ("watch", "registers", "memory", "stack", "threads", "breakpoints", "output", "repl", "locals"):
         send("Tab")
         focus(view)
     send("C-k")
+    focus("assembly")
+    click("Source ")
     focus("source")
     short = resize(80, 14, "Source +")
     assert "Locals" not in short
@@ -92,6 +109,7 @@ def layouts():
     send("Escape")
     focus("source")
     resize(200, 50, "->L19", "Stack  Threads", "+ record", name="wide-again")
+    focus("source", "[F10/F11: line]")
 
 
 def assembly():
@@ -99,7 +117,7 @@ def assembly():
     wait("L17 0x", "L18 0x", until=lambda _: rpc('line(".")') == "18")
     snap("from-source")
     send("C-l")
-    focus("assembly", "[instruction]")
+    focus("assembly")
     send("?; fixture.rs:17", "Enter", "jzz")
     wait("L17 0x", "L18 0x", until=lambda _: "fixture.rs:17" in rpc('getline(line(".") - 1)'))
     snap("from-assembly")
@@ -151,7 +169,7 @@ def navigation():
     wait("+ record")
     click("Stack  Threads")
     click("fixture::report fixture.rs:41", count=2)
-    focus("stack", "inspecting", "^ fixture::report")
+    focus("stack", "[F10/F11: line]", "inspecting", "^ fixture::report")
     assert rpc("mode()") == "n" and int(rpc("g:rdbg_ui_opens")) == opens + 3
     snap("caller")
     send(" dk")
@@ -190,7 +208,7 @@ def navigation():
     wait("Watch  Stack  Threads")
     snap("moved")
     palette("Reset layout")
-    focus("watch", "Locals  Watch")
+    focus("watch", "Locals ▶Watch")
     palette("Zoom")
     wait("No watches", until=lambda s: "Assembly" not in s)
     snap("zoom")

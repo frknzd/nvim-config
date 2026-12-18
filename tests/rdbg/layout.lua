@@ -104,6 +104,23 @@ H.run(function()
   assert(not bar(layout:win("locals")):find("paused"), "show session status only once")
   assert(bar(source_win):find("%{oops} fn 100%.rs:80", 1, true))
   H.eq(resized, sizes(), "manual sizing on stop")
+  local asm_win = layout:win("assembly")
+  assert(bar(source_win):find("▶Source", 1, true))
+  assert(not bar(asm_win):find("instruction"))
+  api.nvim_set_current_win(asm_win)
+  session.stopped_thread_id = 1
+  paused.capabilities = { supportsDisassembleRequest = true }
+  layout:update(paused, "data")
+  assert(bar(asm_win):find("▶Assembly", 1, true))
+  assert(not bar(asm_win):find("instruction"), "unsupported step")
+  paused.capabilities.supportsSteppingGranularity = true
+  layout:update(paused, "data")
+  assert(bar(asm_win):find("F10/F11: instruction", 1, true))
+  session.stopped_thread_id = nil
+  layout:update(paused, "data")
+  assert(not bar(asm_win):find("instruction"), "step in flight")
+  paused.capabilities = nil
+  layout:update(paused, "data")
   layout:show_view("locals")
   layout:cycle(1)
   H.eq("watch", layout:active())

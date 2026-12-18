@@ -227,7 +227,25 @@ local function escape(s)
   return (tostring(s):gsub("%c", " "):gsub("%%", "%%%%"))
 end
 
+local function step_hint(ctx, view, room)
+  if ctx.phase ~= "paused" or not ctx.session or ctx.session.closed or not ctx.session.stopped_thread_id then
+    return ""
+  end
+  local hint = "[F10/F11: line] "
+  if view == "assembly" then
+    if not (ctx.capabilities and ctx.capabilities.supportsSteppingGranularity) then
+      return ""
+    end
+    hint = "[F10/F11: instruction]"
+    if #hint > room then
+      hint = "[F10/F11: insn]"
+    end
+  end
+  return #hint <= room and hint or ""
+end
+
 function Layout:_bars()
+  local active = self:active()
   local panes = self:panes()
   local status_win = self:win("source") or self:win("assembly") or self.windows[panes[1]]
   for _, id in ipairs(panes) do
@@ -237,7 +255,8 @@ function Layout:_bars()
     local function tab(view)
       local hl = view == selected and "RdbgTabActive" or "RdbgTabInactive"
       local index = vim.fn.index(views, view) + 1
-      return ("%%#%s#%%%d@v:lua.%s@ %s %%T%%*"):format(hl, index, self.callback, labels[view])
+      local marker = view == active and "▶" or " "
+      return ("%%#%s#%%%d@v:lua.%s@%s%s %%T%%*"):format(hl, index, self.callback, marker, labels[view])
     end
     local bar, used = "", 0
     for _, view in ipairs(group.tabs) do
@@ -259,11 +278,7 @@ function Layout:_bars()
     local needs_status = selected == "source" or selected == "assembly" or helper
     if used > width or (needs_status and used + vim.fn.strdisplaywidth(info) + 1 > width) then
       bar = tab(selected) .. (#group.tabs > 1 and "+" or "")
-      used = #labels[selected] + 3
-    end
-    if selected == "assembly" and used + 14 <= width then
-      bar = bar .. "[instruction] "
-      used = used + 14
+      used = #labels[selected] + 2 + (#group.tabs > 1 and 1 or 0)
     end
     if helper then
       if used + #info + 1 > width then
@@ -280,9 +295,21 @@ function Layout:_bars()
       if frame.line then
         location = location .. ":" .. frame.line
       end
-      bar = escape(info) .. " " .. bar .. "%<" .. escape((frame.name or "") .. " " .. location)
-    elseif win == status_win and used + vim.fn.strdisplaywidth(info) + 2 <= width then
-      bar = bar .. "%=" .. escape(info) .. " "
+      local detail = (frame.name or "") .. " " .. location
+      local room = width - used - vim.fn.strdisplaywidth(info .. " " .. detail)
+      local hint = selected == active and step_hint(ctx, selected, room) or ""
+      bar = escape(info) .. " " .. hint .. bar .. "%<" .. escape(detail)
+    else
+      local room = width - used
+      local status_width = vim.fn.strdisplaywidth(info) + 2
+      if win == status_win and not code and status_width <= room then
+        room = room - status_width
+      end
+      local hint = selected == active and step_hint(ctx, selected, room) or ""
+      bar = bar .. hint
+      if win == status_win and used + #hint + status_width <= width then
+        bar = bar .. "%=" .. escape(info) .. " "
+      end
     end
     if vim.wo[win].winbar ~= bar then
       vim.wo[win].winbar = bar
@@ -677,6 +704,7 @@ function M.new(opts)
       self:_select(view)
     end
     if self:visible() then
+      self:_bars()
       self:_notify()
     end
   end)

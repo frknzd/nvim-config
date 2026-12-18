@@ -251,9 +251,24 @@ local function display(self, ctx, model, message)
   define_row_groups()
   model.pc = self:line_for_address(ctx.stopped_frame and ctx.stopped_frame.instructionPointerReference)
   model.selected = self:line_for_address(ctx.frame and ctx.frame.instructionPointerReference)
+  local previous_symbol
   for i, row in ipairs(model.rows) do
     if row.data.kind == "source" then
       mark(self, i, "RdbgSource")
+    else
+      -- Source comments don't interrupt a symbol run; unknown instructions do.
+      local symbol = vim.trim(text(row.data.symbol))
+      if symbol ~= "" and symbol ~= previous_symbol then
+        local first = i
+        while first > 1 and model.rows[first - 1].data.kind == "source" do
+          first = first - 1
+        end
+        api.nvim_buf_set_extmark(self.buf, self.row_ns, first - 1, 0, {
+          virt_lines = { { { symbol .. ":", "Function" } } },
+          virt_lines_above = true,
+        })
+      end
+      previous_symbol = symbol
     end
     if row.location and model.lines[i] then
       local text_group, number_group = row_group(row.location)

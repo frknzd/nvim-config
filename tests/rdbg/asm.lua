@@ -109,12 +109,12 @@ H.run(function()
         location = { path = "./main.rs" },
         line = 58,
       },
-      { address = "0x10000AAB0", instruction = "ret" },
-      { address = "0x10000AAB4", instruction = "nop", line = 59 },
-      { address = "0x10000AAB8", instruction = "ret", line = 58 },
+      { address = "0x10000AAB0", instruction = "ret", symbol = "mix" },
+      { address = "0x10000AAB4", instruction = "nop", line = 59, symbol = "mix" },
+      { address = "0x10000AAB8", instruction = "ret", line = 58, symbol = "helper" },
       { address = "0x10000AABC", instruction = "nop", location = { path = "other.rs" }, line = 58 },
       { address = "0x10000AAC0", instruction = "nop", location = { sourceReference = 42 }, line = 58 },
-      { address = "0x10000AAC4", instruction = "nop" },
+      { address = "0x10000AAC4", instruction = "nop", symbol = "helper" },
       { address = "0x10000AAC8", instruction = "invalid", presentationHint = "invalid" },
     },
   }
@@ -151,10 +151,17 @@ H.run(function()
   H.eq(2, marks()[2][2]) -- zero-based PC independent of cursor
   H.eq("RdbgPC", marks()[2][4].line_hl_group)
   -- splitasm-style source-row colors: same source line -> same group, with a number tone.
-  local rows = {}
-  for _, m in ipairs(api.nvim_buf_get_extmarks(api.nvim_win_get_buf(win), panel.row_ns, 0, -1, { details = true })) do
-    rows[m[2] + 1] = m[4]
+  local rows, headers = {}, {}
+  for _, m in ipairs(api.nvim_buf_get_extmarks(buf, panel.row_ns, 0, -1, { details = true })) do
+    if m[4].virt_lines then
+      assert(m[4].virt_lines_above)
+      table.insert(headers, { m[2] + 1, m[4].virt_lines[1][1][1] })
+    else
+      rows[m[2] + 1] = m[4]
+    end
   end
+  H.eq({ { 2, "mix:" }, { 7, "helper:" }, { 12, "helper:" } }, headers, "symbols precede source headers")
+  H.eq(12, panel:line_for_address("0x10000AAC4"))
   assert(rows[4] and rows[4].hl_group:match("^RdbgAsmRow%d%a+$"), "instruction row colored")
   H.eq(rows[4].hl_group, rows[3].hl_group, "source header shares its instructions' tone")
   H.eq(rows[4].hl_group .. "Number", rows[4].number_hl_group)
@@ -181,6 +188,7 @@ H.run(function()
       { address = "0xFFFFFFFFFFFFFFF1", instruction = "ret" },
     },
   })
+  H.eq({}, api.nvim_buf_get_extmarks(buf, panel.row_ns, 0, -1, {}), "no stale symbol headers")
   H.eq(1, panel:pc_line())
   H.eq(2, panel:selected_line())
   H.eq("RdbgSelected", marks()[2][4].line_hl_group)

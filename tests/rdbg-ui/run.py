@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from screen import SESSION, TMP, click, highlight, rpc, send, snap, tmux, wait
+from screen import OUT, SESSION, TMP, click, highlight, rpc, send, snap, tmux, wait
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = (TMP / "project").resolve()
@@ -191,6 +191,16 @@ def assembly():
         assert bg != highlight(name, other, 4)[1]
         # Anchor on the Source gutter: Assembly comments repeat the same text.
         assert bg == highlight(name, "│   " + source, 4)[1] != highlight(name, "│   " + peer, 4)[1]
+    # Source shows absolute numbers whose tint matches the Assembly L<line> label;
+    # Assembly has no number column of its own.
+    text = (OUT / "from-source.txt").read_text()
+    for line, code in ((17, "let mut total"), (18, "let mut delta")):
+        assert re.search(rf"^ +{line} +│ +{code}", text, re.M)
+        assert highlight("from-source", f"{line}   │   {code}")[1] == highlight("from-source", f"L{line} 0x")[1]
+    assert highlight("from-source", "17   │   let mut total")[1] != highlight("from-source", "18   │   let mut delta")[1]
+    # Some source header is visible; which one depends on the preserved Assembly scroll.
+    assert re.search(r"│ +; fixture\.rs:\d+", text) and not re.search(r"│ *\d+ +; fixture", text)
+    assert rpc('luaeval("vim.wo[require(\'rdbg\').handle().layout:win(\'assembly\')].number")') == "false"
     pc = re.compile(r"-> *L19 (0x\w+)")
     row = rpc('getline(".")')
     for key, name in (("[a", "earlier"), ("]a", "later")):
@@ -465,6 +475,10 @@ def test():
     assert rpc("string(winsaveview())") == view, "editor view changed"
     restored = snap("restored")
     assert "NORMAL" in restored.splitlines()[-1] and " · " not in restored
+    # Debug-only absolute numbers never leak into ordinary windows.
+    assert rpc("&relativenumber") == "1"
+    fresh = "luaeval(\"(function() vim.cmd('new fixture.rs') local r = vim.wo.relativenumber vim.cmd('close') return r end)()\")"
+    assert rpc(fresh) == "true"
     for terminate in ("S-F5", " dt"):
         start(" dc")
         if terminate == "S-F5":

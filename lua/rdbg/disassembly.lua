@@ -192,6 +192,9 @@ function Panel:attach(win)
   api.nvim_win_set_buf(win, self.buf)
   -- Keep raw tabs for asmdoc, but don't render the editor's listchars between columns.
   vim.wo[win][0].list = false
+  -- The number column held buffer positions unrelated to source lines; the
+  -- L<line> labels are the shared key. Signs (breakpoints) stay visible.
+  vim.wo[win][0].number, vim.wo[win][0].relativenumber = false, false
   if self.view then
     api.nvim_win_call(win, function()
       vim.fn.winrestview(self.view)
@@ -252,6 +255,12 @@ local function row_group(location)
   local i = hash(("%s:%d"):format(location.path, location.line)) % #palette + 1
   local name = ("RdbgAsmRow%d%s"):format(i, location.line % 2 == 0 and "Strong" or "Weak")
   return name, name .. "Number"
+end
+
+-- Shared with the Source window's line-number swatches.
+function Panel:line_groups(location)
+  define_row_groups()
+  return row_group(location)
 end
 
 local function mark(self, line, group, prefix)

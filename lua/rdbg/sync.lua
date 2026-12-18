@@ -46,12 +46,41 @@ local function center(win)
   end)
 end
 
+-- Tint the Source line number of every line visible in Assembly with the
+-- color of its L<line> label: a shared key before any cursor-follow.
+local function swatches(self)
+  local win, model = window(self.source), self.assembly.model
+  local buf, path = self.source.buf, self.source.path
+  local key = win and path and model and (tostring(win) .. buf .. path) or nil
+  if self.swatch_key == key and self.swatch_model == model then
+    return
+  end
+  if self.swatch_buf and api.nvim_buf_is_valid(self.swatch_buf) then
+    api.nvim_buf_clear_namespace(self.swatch_buf, self.swatch_ns, 0, -1)
+  end
+  self.swatch_key, self.swatch_model, self.swatch_buf = key, model, nil
+  local lines = key and model.sources[path]
+  if not lines then
+    return
+  end
+  api.nvim__ns_set(self.swatch_ns, { wins = { win } })
+  local count = api.nvim_buf_line_count(buf)
+  self.swatch_buf = buf
+  for line in pairs(lines) do
+    if line <= count then
+      local _, group = self.assembly:line_groups({ path = path, line = line })
+      api.nvim_buf_set_extmark(buf, self.swatch_ns, line - 1, 0, { number_hl_group = group, priority = 140 })
+    end
+  end
+end
+
 -- Reconcile after both panels. Keep only the most recent browsing intent:
 -- its peer can be folded away or awaiting a disassemble reply.
 function Sync:render(ctx)
   if self.disposed or self.busy then
     return
   end
+  swatches(self)
   local source, asm = window(self.source), window(self.assembly)
   local epoch = ctx.phase == "paused" and ctx.frame and ctx.generation or nil
   local changed = self.epoch ~= epoch
@@ -172,6 +201,9 @@ function Sync:dispose()
     self.disposed = true
     api.nvim_del_autocmd(self.autocmd)
     clear(self)
+    if self.swatch_buf and api.nvim_buf_is_valid(self.swatch_buf) then
+      api.nvim_buf_clear_namespace(self.swatch_buf, self.swatch_ns, 0, -1)
+    end
   end
 end
 
@@ -183,6 +215,7 @@ function Sync.new(opts)
     assembly = opts.assembly,
     refresh = opts.refresh,
     ns = api.nvim_create_namespace("rdbg.browse"),
+    swatch_ns = api.nvim_create_namespace("rdbg.browse.swatch"),
     last = {},
     marked = {},
   }, Sync)

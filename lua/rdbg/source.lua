@@ -38,8 +38,37 @@ local function mark(self, loc, group, text)
   end
 end
 
+-- Absolute numbers only in the debug Source window, so they match the
+-- Assembly L<line> labels. Restore before the buffer leaves the window:
+-- Neovim copies the last window's options into new windows for that buffer.
+local function restore(self)
+  local saved = self.saved
+  self.saved = nil
+  if saved and api.nvim_win_is_valid(saved.win) and api.nvim_win_get_buf(saved.win) == saved.buf then
+    local wo = vim.wo[saved.win][0]
+    wo.number, wo.relativenumber = saved.number, saved.relativenumber
+  end
+end
+
+local function number(self)
+  local win, buf = self.win, self.buf
+  if not win or not api.nvim_win_is_valid(win) or api.nvim_win_get_buf(win) ~= buf then
+    return
+  end
+  local wo = vim.wo[win][0]
+  if not self.saved then
+    self.saved = { win = win, buf = buf, number = wo.number, relativenumber = wo.relativenumber }
+  end
+  wo.number, wo.relativenumber = true, false
+end
+
 function Source:detach()
   clear(self)
+  restore(self)
+  if self.closed then
+    pcall(api.nvim_del_autocmd, self.closed)
+    self.closed = nil
+  end
   self.win = nil
 end
 
@@ -50,6 +79,7 @@ local function bind(self, buf, path)
   end
   clear(self)
   if api.nvim_win_get_buf(win) ~= buf then
+    restore(self)
     api.nvim_win_call(win, function()
       vim.cmd("keepalt hide buffer " .. buf)
     end)
@@ -58,6 +88,7 @@ local function bind(self, buf, path)
     return false
   end
   self.buf, self.path = buf, path
+  number(self)
   mark(self, self.pc, "RdbgPC", "->")
   if not self.pc or not self.selected or self.pc.path ~= self.selected.path or self.pc.line ~= self.selected.line then
     mark(self, self.selected, "RdbgSelected", "^")
@@ -72,6 +103,13 @@ function Source:attach(win)
   self:detach()
   self.win = win
   api.nvim__ns_set(self.ns, { wins = { win } })
+  self.closed = api.nvim_create_autocmd("WinClosed", {
+    pattern = tostring(win),
+    once = true,
+    callback = function()
+      restore(self)
+    end,
+  })
   if self.buf and api.nvim_buf_is_loaded(self.buf) then
     bind(self, self.buf, self.path)
   end

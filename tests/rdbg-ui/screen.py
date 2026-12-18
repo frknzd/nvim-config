@@ -42,12 +42,12 @@ def wait(*texts, until=lambda s: True):
     raise AssertionError(f"timeout waiting for {texts}")
 
 
-def click(label):
+def click(label, count=1):
     # The fixture rows used for SGR clicks contain only single-column glyphs.
     for y, line in enumerate(wait(label).splitlines(), 1):
         if label in line:
             x = line.index(label) + 1
-            send("-l", f"\033[<0;{x};{y}M\033[<0;{x};{y}m")
+            send("-l", f"\033[<0;{x};{y}M\033[<0;{x};{y}m" * count)
             return
 
 

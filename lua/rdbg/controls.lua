@@ -385,6 +385,10 @@ function Controls:_update_footer()
   end
 end
 
+local function on_value(row, col)
+  return row.value_col ~= nil and row.value_end ~= nil and col ~= nil and col >= row.value_col and col < row.value_end
+end
+
 function Controls:_attach_mouse()
   if self.disposed or not self.layout:visible() then
     return
@@ -406,26 +410,43 @@ function Controls:_attach_mouse()
           self.dragged = false
           return "<LeftMouse>"
         end, { buffer = buf, expr = true, silent = true })
+        vim.keymap.set("n", "<2-LeftMouse>", function()
+          local pos = vim.fn.getmousepos()
+          local view = self.layout:view(pos.winid)
+          local panel = self.panels[view]
+          local row = pos.line > 0 and panel and panel.row and panel:row(pos.line)
+          if pos.winid ~= api.nvim_get_current_win() or not row then
+            return "<2-LeftMouse>"
+          end
+          -- The first release already opens navigation rows and values.
+          -- Replay a plain press for native dragging, not word selection.
+          local opened = view == "stack" or view == "threads" or view == "breakpoints" or on_value(row, pos.column - 1)
+          self.press = { win = pos.winid, line = pos.line, col = pos.column, clicks = 2, opened = opened }
+          self.dragged = false
+          return "<LeftMouse>"
+        end, { buffer = buf, expr = true, silent = true })
         vim.keymap.set("n", "<LeftDrag>", function()
           self.dragged = true
           return "<LeftDrag>"
         end, { buffer = buf, expr = true, silent = true })
-        vim.keymap.set("n", "<LeftRelease>", function()
+        local function release()
           local pos = vim.fn.getmousepos()
           local press, dragged = self.press, self.dragged
           self.press, self.dragged = nil, false
           local cur = api.nvim_get_current_win()
-          local matched = press and pos.winid == press.win and pos.line == press.line and pos.column == press.col
+          local matched = press and not press.opened and pos.winid == press.win and pos.line == press.line and pos.column == press.col
             or (not press and pos.winid == cur and api.nvim_win_get_cursor(cur)[1] == pos.line)
           if not self.disposed and not dragged and matched and pos.winid > 0 and pos.line > 0 and pos.column > 0 then
             vim.schedule(function()
               if not self.disposed then
-                self:click({ win = pos.winid, line = pos.line, col = pos.column - 1 })
+                self:click({ win = pos.winid, line = pos.line, col = pos.column - 1, clicks = press and press.clicks })
               end
             end)
           end
           return "<LeftRelease>"
-        end, { buffer = buf, expr = true, silent = true })
+        end
+        vim.keymap.set("n", "<LeftRelease>", release, { buffer = buf, expr = true, silent = true })
+        vim.keymap.set("n", "<2-LeftRelease>", release, { buffer = buf, expr = true, silent = true })
       end
     end
   end
@@ -921,6 +942,9 @@ function Controls:click(target)
   local resolved = { view = view, win = win, buf = buf, line = line, row = row, col = col }
 
   if row.disclosure ~= nil or row.value_col ~= nil or view == "locals" or view == "watch" or view == "registers" then
+    if (target.clicks or 1) >= 2 or on_value(row, col) then
+      return self.actions:dispatch("row.open", resolved)
+    end
     if
       row.expandable
       and row.disclosure ~= nil
@@ -929,18 +953,6 @@ function Controls:click(target)
       and col <= row.disclosure + 1
     then
       return self.actions:dispatch(row.expanded and "row.collapse" or "row.expand", resolved)
-    end
-    if
-      row.value_col ~= nil
-      and row.value_end ~= nil
-      and col ~= nil
-      and col >= row.value_col
-      and col < row.value_end
-    then
-      return self.actions:dispatch("row.open", resolved)
-    end
-    if (target.clicks or 1) >= 2 then
-      return self.actions:dispatch("row.open", resolved)
     end
     return false, "Native selection"
   end
@@ -972,6 +984,8 @@ function Controls:dispose()
   for buf in pairs(self.mouse_bufs) do
     if api.nvim_buf_is_valid(buf) then
       pcall(vim.keymap.del, "n", "<LeftMouse>", { buffer = buf })
+      pcall(vim.keymap.del, "n", "<2-LeftMouse>", { buffer = buf })
+      pcall(vim.keymap.del, "n", "<2-LeftRelease>", { buffer = buf })
       pcall(vim.keymap.del, "n", "<LeftDrag>", { buffer = buf })
       pcall(vim.keymap.del, "n", "<LeftRelease>", { buffer = buf })
     end

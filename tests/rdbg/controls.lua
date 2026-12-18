@@ -382,13 +382,14 @@ H.run(function()
   -- Verify buffer-local mouse maps only on tool buffers, never on source/output/repl
   assert(vim.fn.maparg("<LeftMouse>", "n", false, true) ~= nil)
   local function has_buf_mouse(buf)
-    local maps = api.nvim_buf_get_keymap(buf, "n")
-    for _, m in ipairs(maps) do
-      if m.lhs == "<LeftMouse>" or m.lhs == "<LeftRelease>" then
-        return true
-      end
+    local maps = {}
+    for _, m in ipairs(api.nvim_buf_get_keymap(buf, "n")) do
+      maps[m.lhs] = true
     end
-    return false
+    for _, key in ipairs({ "<LeftMouse>", "<LeftRelease>", "<2-LeftMouse>", "<2-LeftRelease>" }) do
+      H.eq(maps["<LeftMouse>"], maps[key], "mouse map lifecycle: " .. key)
+    end
+    return maps["<LeftMouse>"]
   end
   assert(has_buf_mouse(tree.buf), "locals scratch buffer should have mouse handler")
   assert(has_buf_mouse(stack_panel.buf), "stack scratch buffer should have mouse handler")

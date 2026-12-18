@@ -139,9 +139,20 @@ def navigation():
     snap("mouse-expand")
     send("h")
     wait("+ record")
+    opens = int(rpc("g:rdbg_ui_opens"))
+    for label in ("record   ", "+ record"):
+        click(label, count=2)
+        wait("Value · y copy · Esc close")
+        assert rpc("mode()") == "n"
+        send("Escape")
+        focus("locals")
+    assert int(rpc("g:rdbg_ui_opens")) == opens + 2
+    send("h")
+    wait("+ record")
     click("Stack  Threads")
-    click("fixture::report fixture.rs:41")
+    click("fixture::report fixture.rs:41", count=2)
     focus("stack", "inspecting", "^ fixture::report")
+    assert rpc("mode()") == "n" and int(rpc("g:rdbg_ui_opens")) == opens + 3
     snap("caller")
     send(" dk")
     wait("^ fixture::main")

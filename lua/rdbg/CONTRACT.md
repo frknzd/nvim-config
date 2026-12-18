@@ -50,6 +50,7 @@ Controller detaches old placements **before** attaching new ones. `:attach(win)`
 
 - `workspace.toggle`, `workspace.hide`, `view.<id>` for every `types.views` entry, `view.next`, `view.prev`, `layout.move`, `layout.zoom`, `layout.reset`, `palette`, `help`, `return_to_pc`.
 - `continue`, `pause` (focused running session only), `terminate`, `step_over`, `step_into`, `step_out`, `run_to_cursor`, `evaluate`, `repl.toggle`, `output.input`, `breakpoint.toggle`, `breakpoint.clear`.
+- `assembly.prev` (`[a`), `assembly.next` (`]a`) load adjoining instruction ranges in paused Assembly only. Preserve the browsed instruction, execution and frame selection; refresh cached source matches after extending the model.
 - `row.open` (inspect/select/jump), `row.expand`, `row.collapse`, `row.set`, `watch.add`, `watch.edit`, `watch.delete`, `breakpoint.enable`, `breakpoint.delete`.
 
 ```lua

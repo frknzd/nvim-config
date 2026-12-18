@@ -72,6 +72,7 @@ function Sync:render(ctx)
     not changed
     and self.source_win == source
     and self.asm_win == asm
+    and self.asm_model == self.assembly.model
     and self.applied == self.intent
     and not self.reset
   then
@@ -79,6 +80,8 @@ function Sync:render(ctx)
   end
   self.busy = true
   clear(self)
+  local paging = not changed and asm and self.asm_win == asm and self.asm_model ~= self.assembly.model
+  self.asm_model = self.assembly.model
   self.source_win, self.asm_win, self.applied = source, asm, self.intent
   local intent = self.intent
   if self.reset and epoch == self.reset then
@@ -101,7 +104,7 @@ function Sync:render(ctx)
   elseif intent and ready and (source or asm) then
     local loc = intent.loc
     local rows = self.assembly:lines_for(loc.path, loc.line)
-    if intent.from == "source" and asm and #rows > 0 then
+    if intent.from == "source" and asm and #rows > 0 and not paging then
       api.nvim_win_set_cursor(asm, { nearest(self.assembly, rows, line(asm)), 0 })
     end
     -- Optimized code can put one source line in several disjoint ranges.

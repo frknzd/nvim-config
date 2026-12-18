@@ -82,7 +82,7 @@ local tree = {
   { "s", "row.set" },
 }
 local local_keys = {
-  assembly = {}, -- K stays asmdoc's; h/l/j/k stay native motions
+  assembly = { { "[a", "assembly.prev" }, { "]a", "assembly.next" } },
   locals = tree,
   registers = tree,
   watch = vim.list_extend(vim.deepcopy(tree), {
@@ -119,6 +119,8 @@ vim.list_extend(M.ids, {
   "return_to_pc",
   "frame.up",
   "frame.down",
+  "assembly.prev",
+  "assembly.next",
   "evaluate",
   "repl.toggle",
   "output.input",
@@ -451,6 +453,23 @@ function Keys:register()
           return false, reason
         end
         return self.session:select_frame(ctx.thread_id, frame) ~= false, "Frame is no longer available"
+      end,
+    })
+  end
+  for _, pair in ipairs({ { "assembly.prev", -1 }, { "assembly.next", 1 } }) do
+    local id, direction = pair[1], pair[2]
+    add({
+      id = id,
+      label = direction < 0 and "Load previous instructions" or "Load next instructions",
+      needs = "view",
+      enabled = function(ctx, t)
+        if t.view ~= "assembly" or not t.panel or not t.panel.can_page then
+          return false, "Focus Assembly to load instructions"
+        end
+        return t.panel:can_page(ctx)
+      end,
+      run = function(ctx, t)
+        return t.panel:page(ctx, direction)
       end,
     })
   end

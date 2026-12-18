@@ -49,34 +49,59 @@ local function source_reader(path)
   return function() end
 end
 
+local page_size = 64
+
+-- Expand sparse source data within each reply, before dropping overlaps. A
+-- page starting without a Source must not inherit the previous page's file.
+local function decode(body, existing)
+  local raw = type(body) == "table" and body.instructions
+  local result, seen = {}, {}
+  local location, line
+  for _, inst in ipairs(type(raw) == "table" and raw or {}) do
+    inst = type(inst) == "table" and inst or {}
+    local addr, op = key(inst.address), vim.trim(text(inst.instruction))
+    if not addr or inst.presentationHint == "invalid" or op == "" or op:sub(1, 1) == "<" then
+      location, line = nil, nil
+      table.insert(result, { address = inst.address })
+    else
+      if inst.location ~= nil then
+        location, line = inst.location, nil
+      end
+      if inst.line ~= nil then
+        line = inst.line
+      end
+      if not seen[addr] and not (existing and existing[addr]) then
+        seen[addr] = true
+        local item = vim.tbl_extend("force", {}, inst)
+        item.location, item.line, item.op = location, line, op
+        table.insert(result, item)
+      end
+    end
+  end
+  return result
+end
+
 local function build(instructions, root)
-  local model = { rows = {}, lines = {}, sources = {}, addresses = {} }
-  local paths, readers, occurrences = {}, {}, {}
-  local path, line, previous
+  local model = { instructions = instructions, rows = {}, lines = {}, sources = {}, addresses = {} }
+  local paths, readers = {}, {}
+  local previous
   model.label_width = 0
   for i, inst in ipairs(instructions) do
-    inst = type(inst) == "table" and inst or {}
-    local addr = key(inst.address)
-    local op = vim.trim(text(inst.instruction))
-    if not addr or inst.presentationHint == "invalid" or op == "" or op:sub(1, 1) == "<" then
-      path, line, previous = nil, nil, nil
+    local addr, op = key(inst.address), inst.op
+    if not op then
+      previous = nil
       table.insert(model.lines, "; " .. text(inst.address) .. " <unavailable>")
       table.insert(model.rows, { id = "invalid:" .. i, data = { kind = "invalid" } })
     else
-      -- A line alone can advance in a known file. A new Source never inherits
-      -- a line from the previous file, even if its path is missing.
-      if inst.location ~= nil then
-        local raw = type(inst.location) == "table" and inst.location.path
-        if raw and not paths[raw] then
-          paths[raw] = canonical(raw, root)
-        end
-        path, line = paths[raw], nil
+      model.first = model.first or i
+      model.last = i
+      local raw = type(inst.location) == "table" and inst.location.path
+      if raw and not paths[raw] then
+        paths[raw] = canonical(raw, root)
       end
-      if inst.line ~= nil then
-        line = type(inst.line) == "number" and inst.line > 0 and inst.line or nil
-      end
-      occurrences[addr] = (occurrences[addr] or 0) + 1
-      local id = addr .. ":" .. occurrences[addr]
+      local path = paths[raw]
+      local line = type(inst.line) == "number" and inst.line > 0 and inst.line or nil
+      local id = addr .. ":1"
       local location
       if path and line then
         location = { path = path, line = line, column = inst.column }
@@ -136,7 +161,7 @@ local function attached(self)
 end
 
 local function cancel(self)
-  self.pending = nil
+  self.pending, self.paging = nil, nil
   if self.cancel then
     self.cancel()
     self.cancel = nil
@@ -238,8 +263,9 @@ local function mark(self, line, group, prefix)
   end
 end
 
-local function display(self, ctx, model, message)
+local function display(self, ctx, model, message, view)
   self.model = model
+  self.notice = nil
   if message then
     model.lines = { "; " .. text(message) }
   end
@@ -295,7 +321,130 @@ local function display(self, ctx, model, message)
   if model.selected ~= model.pc then
     mark(self, model.selected, "RdbgSelected", "^")
   end
-  api.nvim_win_set_cursor(self.win, { model.selected or 1, 0 })
+  if view then
+    api.nvim_win_call(self.win, function()
+      vim.fn.winrestview(view)
+    end)
+  else
+    api.nvim_win_set_cursor(self.win, { model.selected or 1, 0 })
+  end
+end
+
+local function epoch_for(ctx)
+  return {
+    ctx.generation,
+    ctx.session_id,
+    ctx.frame.instructionPointerReference,
+    ctx.capabilities.supportsDisassembleRequest,
+    ctx.stopped_frame and ctx.stopped_frame.instructionPointerReference,
+  }
+end
+
+function Panel:can_page(ctx)
+  if ctx.phase ~= "paused" or not ctx.frame then
+    return false, "Pause before loading instructions"
+  end
+  if self.pending or self.paging then
+    return false, "Disassembly request pending"
+  end
+  if not attached(self) or not self.model.first or not vim.deep_equal(self.completed, epoch_for(ctx)) then
+    return false, "No current disassembly"
+  end
+  return true
+end
+
+-- Reject backwards/wrapped ranges without rounding 64-bit addresses. Opaque
+-- adapter references can only be checked for equality (already deduplicated).
+local function ordered(a, b)
+  if not a:match("^%x+$") or not b:match("^%x+$") then
+    return true
+  end
+  return #a < #b or (#a == #b and a < b)
+end
+
+local function extend(self, ctx, page, before)
+  local old = self.model
+  local first, last = 1, #page
+  while first <= last and not page[first].op do
+    first = first + 1
+  end
+  while last >= first and not page[last].op do
+    last = last - 1
+  end
+  if first > last then
+    return false
+  end
+  local previous = not before and key(old.instructions[old.last].address)
+  for i = first, last do
+    if page[i].op then
+      local addr = key(page[i].address)
+      if previous and not ordered(previous, addr) then
+        return false
+      end
+      previous = addr
+    end
+  end
+  if before and not ordered(previous, key(old.instructions[old.first].address)) then
+    return false
+  end
+  -- Discard unavailable padding at the join, never holes inside a range.
+  local instructions = {}
+  if before then
+    vim.list_extend(instructions, page, first, last)
+    vim.list_extend(instructions, old.instructions, old.first)
+  else
+    vim.list_extend(instructions, old.instructions, 1, old.last)
+    vim.list_extend(instructions, page, first, last)
+  end
+  local model = build(instructions, ctx.root)
+  -- Capture browsing at reply time, not when the request was sent.
+  local view = api.nvim_win_call(self.win, vim.fn.winsaveview)
+  local row = old.rows[view.lnum]
+  local addr = key(row.address or (row.location and old.rows[view.lnum + 1].address))
+  if addr then
+    local target = model.addresses[addr]
+    if not row.address and model.rows[target - 1] and model.rows[target - 1].id == row.id then
+      target = target - 1
+    end
+    view.topline = math.max(1, view.topline + target - view.lnum)
+    view.lnum = target
+  end
+  display(self, ctx, model, nil, view)
+  return true
+end
+
+function Panel:page(ctx, direction)
+  local ok, reason = self:can_page(ctx)
+  if not ok then
+    return false, reason
+  end
+  local before = direction < 0
+  local edge = self.model.instructions[before and self.model.first or self.model.last]
+  local token = {}
+  self.paging = token
+  self.cancel = self.session:request(ctx, "disassemble", {
+    memoryReference = edge.address,
+    instructionOffset = before and -page_size or 1,
+    instructionCount = page_size,
+    resolveSymbols = true,
+  }, function(err, body)
+    if self.paging ~= token then
+      return
+    end
+    self.paging, self.cancel = nil, nil
+    if not attached(self) then
+      return
+    end
+    if err or not extend(self, ctx, decode(body, self.model.addresses), before) then
+      local message = err and tostring(type(err) == "table" and err.message or err) or "No more instructions"
+      self.notice = api.nvim_buf_set_extmark(self.buf, self.ns, self:line_for_address(edge.address) - 1, 0, {
+        id = self.notice,
+        virt_text = { { text(message), "RdbgError" } },
+      })
+    end
+    self.refresh()
+  end)
+  return true
 end
 
 function Panel:render(ctx)
@@ -315,13 +464,7 @@ function Panel:render(ctx)
   end
   local ref = ctx.frame.instructionPointerReference
   local supported = ctx.capabilities.supportsDisassembleRequest
-  local epoch = {
-    ctx.generation,
-    ctx.session_id,
-    ref,
-    supported,
-    ctx.stopped_frame and ctx.stopped_frame.instructionPointerReference,
-  }
+  local epoch = epoch_for(ctx)
   if vim.deep_equal(self.pending or self.completed, epoch) then
     return
   end
@@ -339,8 +482,8 @@ function Panel:render(ctx)
   self.pending = epoch
   self.cancel = self.session:request(ctx, "disassemble", {
     memoryReference = ref,
-    instructionOffset = -32,
-    instructionCount = 64,
+    instructionOffset = -page_size / 2,
+    instructionCount = page_size,
     resolveSymbols = true,
   }, function(err, body)
     if self.pending ~= epoch then
@@ -351,8 +494,7 @@ function Panel:render(ctx)
       return
     end
     self.completed = epoch
-    local instructions = not err and body and body.instructions
-    local model = build(type(instructions) == "table" and instructions or {}, ctx.root)
+    local model = build(decode(not err and body), ctx.root)
     local message
     if err then
       message = "Disassembly failed: "

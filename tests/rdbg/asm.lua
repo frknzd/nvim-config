@@ -225,6 +225,90 @@ H.run(function()
   reply(late, body)
   H.eq(2, cancelled)
   H.eq(nil, panel:row(1))
+
+  -- Exercise the tool-local keys and registry against the actual Assembly panel.
+  panel:attach(win)
+  ctx.stopped_frame = { instructionPointerReference = "0x10000AAB0" }
+  reply(request(), body)
+  function session:context()
+    return ctx
+  end
+  local layout = panel.layout
+  function layout:view(w)
+    return w == win and "assembly" or nil
+  end
+  function layout:active()
+    return self:view(api.nvim_get_current_win())
+  end
+  local opts = { session = session, layout = layout, panels = { assembly = panel }, dap = fake.dap }
+  opts.actions = H.load("rdbg.actions").new(opts)
+  local keys = H.load("rdbg.keys").new(opts)
+  keys:attach(buf, "assembly")
+  assert(not opts.actions:dispatch("assembly.next"))
+  api.nvim_set_current_win(win)
+  local sync = H.load("rdbg.sync").new({
+    session = session,
+    layout = layout,
+    assembly = panel,
+    source = { layout = layout },
+  })
+  sync:render(ctx)
+  local function page(before, edge)
+    fake:expect("disassemble", {
+      memoryReference = edge,
+      instructionOffset = before and -64 or 1,
+      instructionCount = 64,
+      resolveSymbols = true,
+    })
+    assert(vim.fn.maparg(before and "[a" or "]a", "n", false, true).callback())
+    assert(not opts.actions:dispatch("assembly.next"), "only one outstanding page")
+    panel:render(ctx)
+    return #fake.log
+  end
+  local prev = page(true, "0x10000AAA8")
+  api.nvim_win_set_cursor(win, { 8, 2 }) -- move while waiting
+  sync:moved()
+  reply(prev, { instructions = {
+    { address = "0x10000AAA0", instruction = "nop", location = { path = file }, line = 58 },
+    { address = "0x10000AAA4", instruction = "ret" },
+    { address = "0X0010000aaa8", instruction = "nop" },
+  } })
+  sync:render(ctx)
+  H.eq({ 11, 2 }, api.nvim_win_get_cursor(win))
+  H.eq("0x10000AAB8", panel:row(11).address)
+  H.eq(nil, panel:row(4).location, "old first instruction cannot inherit from a prepend")
+  H.eq(7, panel:pc_line())
+  H.eq(6, panel:selected_line())
+  H.eq({ 2, 3, 6, 7, 11 }, panel:lines_for(file, 58))
+  H.eq(5, #api.nvim_buf_get_extmarks(buf, sync.ns, 0, -1, {}))
+  local tone = api.nvim_buf_get_extmarks(buf, panel.row_ns, { 1, 0 }, { 1, -1 }, { details = true })[1][4]
+  H.eq(rows[4].hl_group, tone.hl_group)
+  H.eq("L58", tone.virt_text[2][1])
+  reply(page(false, "0x10000AAC4"), { instructions = {
+    { address = "0x10000AAC4", instruction = "nop", location = { path = file }, line = 58 },
+    { address = "0x10000AAC8", instruction = "ret" },
+    { address = "0x10000aac8", instruction = "ret" },
+  } })
+  H.eq(17, #lines())
+  H.eq({ 2, 3, 6, 7, 11, 17 }, panel:lines_for(file, 58))
+  H.eq({ 11, 2 }, api.nvim_win_get_cursor(win))
+  local saved = lines()
+  reply(page(false, "0x10000AAC8"), { instructions = {
+    { address = "0x10000AACC", instruction = "invalid", presentationHint = "invalid" },
+  } })
+  reply(page(false, "0x10000AAC8"), { instructions = { { address = "0x1", instruction = "nop" } } })
+  reply(page(false, "0x10000AAC8"), nil, { message = "bad range" })
+  H.eq(saved, lines())
+  H.eq("bad range", marks()[#marks()][4].virt_text[1][1])
+  local stale = page(true, "0x10000AAA0")
+  ctx.phase = "running"
+  panel:render(ctx)
+  assert(not opts.actions:dispatch("assembly.prev"))
+  reply(stale, { instructions = { { address = "0x10000AA9C", instruction = "nop" } } })
+  H.eq(saved, lines())
+  H.eq(3, cancelled)
+  sync:dispose()
+  keys:dispose()
   panel:dispose()
   panel:dispose()
   assert(not api.nvim_buf_is_valid(buf))

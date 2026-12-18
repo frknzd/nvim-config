@@ -19,6 +19,33 @@ local function rows(project, loading)
   return nodes
 end
 
+local function evaluate(expression, indices, nodes, ctx, request, publish)
+  local function retry()
+    -- A watch can have side effects. Only retry this expression on Enter,
+    -- and disable retry on all duplicates before the next render.
+    for _, index in ipairs(indices) do
+      local node = nodes[index]
+      node.error, node.retry, node.loading = nil, nil, true
+    end
+    publish(nodes)
+    evaluate(expression, indices, nodes, ctx, request, publish)
+  end
+  request("evaluate", { expression = expression, context = "watch", frameId = ctx.frame.id }, function(err, body)
+    for _, index in ipairs(indices) do
+      local result
+      if err or not body or type(body.result) ~= "string" then
+        local message = type(err) == "table" and err.message or type(err) == "string" and err
+        result = { name = expression, error = "Enter to retry: " .. (message or "Evaluation failed"), retry = retry }
+      else
+        result = Variables.node(expression, body)
+      end
+      result.key = nodes[index].key
+      nodes[index] = result
+    end
+    publish(nodes)
+  end)
+end
+
 local function load(project, ctx, request, publish)
   local nodes = rows(project, true)
   publish(nodes)
@@ -31,20 +58,7 @@ local function load(project, ctx, request, publish)
         table.insert(slots[expression], i)
       else
         slots[expression] = { i }
-        request("evaluate", { expression = expression, context = "watch", frameId = ctx.frame.id }, function(err, body)
-          for _, index in ipairs(slots[expression]) do
-            local result
-            if err or not body or type(body.result) ~= "string" then
-              local message = type(err) == "table" and err.message or type(err) == "string" and err
-              result = { name = expression, error = message or "Evaluation failed" }
-            else
-              result = Variables.node(expression, body)
-            end
-            result.key = nodes[index].key
-            nodes[index] = result
-          end
-          publish(nodes)
-        end)
+        evaluate(expression, slots[expression], nodes, ctx, request, publish)
       end
     end
   end

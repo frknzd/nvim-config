@@ -95,66 +95,6 @@ return {
     end,
   },
 
-  -- RustOwl: ownership/lifetime underlines after the cursor rests on a variable (colours in
-  -- colors/groove.lua). The server binary comes from the upstream installer in ~/.rustowl
-  -- (update: `curl -L https://raw.githubusercontent.com/cordx56/rustowl/refs/heads/main/scripts/installer | sh`).
-  {
-    "cordx56/rustowl",
-    version = "*",
-    lazy = false, -- only an ftplugin; the LSP client attaches to Rust buffers by itself
-    opts = function()
-      local bin = vim.fn.exepath("rustowl")
-      return {
-        -- Upstream `auto_enable` re-creates one augroup per LspAttach, so only the newest Rust
-        -- buffer would get hints; hover is enabled globally in `config` instead.
-        auto_enable = false,
-        idle_time = 500,
-        client = {
-          -- GUI launches may lack ~/.rustowl on PATH (it is added in ~/.zshenv).
-          cmd = { bin ~= "" and bin or vim.fn.expand("~/.rustowl/rustowl") },
-        },
-      }
-    end,
-    config = function(_, opts)
-      local owl = require("rustowl")
-      owl.setup(opts)
-
-      local wanted = true
-      local function is_rustowl(client)
-        return client and client.name == "rustowl"
-      end
-
-      vim.api.nvim_create_autocmd("LspAttach", {
-        group = vim.api.nvim_create_augroup("rustowl_hover", { clear = true }),
-        callback = function(ev)
-          if wanted and not owl.is_enabled() and is_rustowl(vim.lsp.get_client_by_id(ev.data.client_id)) then
-            owl.enable() -- no bufnr: applies to every buffer with a rustowl client
-          end
-        end,
-      })
-
-      Snacks.toggle({
-        name = "RustOwl Ownership Hints",
-        get = function()
-          return wanted
-        end,
-        set = function(on)
-          wanted = on
-          if not on then
-            owl.disable()
-            for _, client in ipairs(require("rustowl.lsp").get_rustowl_clients()) do
-              for buf in pairs(client.attached_buffers) do
-                require("rustowl.highlight").disable(buf)
-              end
-            end
-          elseif #require("rustowl.lsp").get_rustowl_clients() > 0 then
-            owl.enable() -- otherwise LspAttach enables it on the next Rust buffer
-          end
-        end,
-      }):map("<leader>uo")
-    end,
-  },
-
   {
     "Saecki/crates.nvim",
     opts = {

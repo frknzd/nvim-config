@@ -23,7 +23,7 @@ def launch():
     config = TMP / "config"
     config.mkdir()
     (config / "nvim").symlink_to(ROOT)
-    # Keep rust-analyzer/rustowl in project mode, without touching the playground.
+    # Keep rust-analyzer in project mode, without touching the playground.
     (PROJECT / "Cargo.toml").write_text(
         '[package]\nname="fixture"\nversion="0.1.0"\nedition="2021"\n'
         '[[bin]]\nname="fixture"\npath="fixture.rs"\n'

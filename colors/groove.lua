@@ -1035,15 +1035,6 @@ hl.CratesNvimPopupOptional = { fg = c.fg_dim }
 hl.CratesNvimPopupDependencyVersion = { fg = c.string }
 hl.CratesNvimPopupLoading = { fg = c.fg_dim, italic = true }
 hl.CratesNvimPopupUrl = { fg = c.path, underline = true }
--- RustOwl (ownership/lifetime underlines; group names are the plugin's)
-hl.definitely_live = { sp = c.green, underline = true }
-hl.maybe_initialized = { sp = c.green, undercurl = true }
-hl.imm_borrow = { sp = c.blue, underline = true }
-hl.mut_borrow = { sp = c.purple, underline = true }
-hl.move = { sp = c.orange, underline = true }
-hl.call = { sp = c.yellow, underline = true }
-hl.shared_mut = { sp = c.red, undercurl = true }
-hl.outlive = { sp = c.red, undercurl = true }
 
 for name, val in pairs(hl) do
   vim.api.nvim_set_hl(0, name, val)

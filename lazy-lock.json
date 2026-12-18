@@ -43,7 +43,6 @@
   "plenary.nvim": { "branch": "master", "commit": "74b06c6c75e4eeb3108ec01852001636d85a932b" },
   "render-markdown.nvim": { "branch": "main", "commit": "d0eec75532054052517b493f70d9e804fb40a35c" },
   "rustaceanvim": { "branch": "main", "commit": "34343f34d33f84bde42be24415f43f872a2b371b" },
-  "rustowl": { "branch": "main", "commit": "a20f3ba7c189046531333b13c64c7e5c0539379a" },
   "satellite.nvim": { "branch": "main", "commit": "fc48d8b7644a9636922690287568ef998eacad93" },
   "snacks.nvim": { "branch": "main", "commit": "e620d0144be6c3fba16026e94a98d4a56d56f1d1" },
   "splitasm.nvim": { "branch": "master", "commit": "9fd6bd580e9cdf2b0b0ab07651df2232020256fc" },

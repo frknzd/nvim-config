@@ -67,7 +67,6 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | Clear breakpoints | `dap.lua` | `<leader>dD` clears all DAP breakpoints. |
 | Rust | `rust.lua`, `colors/groove.lua` | Clippy lints on save (`--no-deps`), rounded floats for `rustaceanvim` and `crates.nvim`, Groove highlights for `crates.nvim`, and extra buffer-local Rust keys (`<leader>cD` render diagnostic, `<leader>cE` explain error, `<leader>cM` expand macro, `<leader>cO` open Cargo.toml, `<leader>cP` parent module, `<leader>cT` runnables) alongside LazyVim's `<leader>cR`/`<leader>dr`. |
 | Rust tests | `lazyvim.json` (`test.core` extra) | neotest with `rustaceanvim`'s adapter: `<leader>tr` nearest, `<leader>tt` file, `<leader>tT` all, `<leader>ts` summary, `<leader>to` output, `<leader>td` debug nearest. |
-| RustOwl | `rust.lua`, `colors/groove.lua`, `~/.rustowl` | Rest the cursor on a variable (500 ms) to underline its lifetime (green; curly = maybe-initialized), immutable borrows (blue), mutable borrows (purple), moves (orange), calls (yellow), and lifetime errors (red curl). Analysis runs on save. Toggle `<leader>uo`. Server binary from the upstream installer in `~/.rustowl` (on `PATH` via `~/.zshenv`). |
 
 ### Diffview keys (`<leader>gv…`)
 

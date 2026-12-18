@@ -481,13 +481,17 @@ def test():
         wait("KEEP THIS")
     send(" dD")
     wait(until=lambda _: rpc('luaeval("vim.tbl_isempty(require(\'dap.breakpoints\').get())")') == "true")
-    # The editor view is restored to line 19. Enter the line for each toggle:
-    # a sign toggled on the unmoved cursor line can stay stale (nvim-6ir).
-    for done in (lambda s: " 19" in s, lambda s: " 19" not in s):
-        send("gg")
-        wait(until=lambda s: re.search(r"\s1:1\s", s.splitlines()[-1]))
-        send("19G db")
-        wait(until=done)
+    # The editor view is restored to line 19; toggle there without moving the cursor.
+    wait(until=lambda s: re.search(r"\s19:1\s", s.splitlines()[-1]))
+    # Check the sign cell on the screen row, not " 19": the cursor line number always shows 19
+    # (nvim-6ir: that false check, not a Neovim redraw bug, made the sign look stale).
+    def sign(s):
+        return [l[:2].strip() for l in s.splitlines() if "total += delta; // BREAK HERE" in l]
+
+    for want in (True, False):
+        send(" db")
+        wait(until=lambda s: bool(sign(s)) and (sign(s)[0] != "") == want)
+        assert (rpc('luaeval("#vim.tbl_keys(require(\'dap.breakpoints\').get())")') == "1") == want
 
     # No breakpoint or pause this time. The terminal job need not exit with 7.
     send("F5")

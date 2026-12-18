@@ -181,10 +181,30 @@ function Layout:set_click(fn)
   self.click = fn
 end
 
-local function status(ctx)
+-- Exception summary for the paused status, shortest-first fallbacks: drop
+-- details, then the message, then the exception entirely (reason remains).
+local function exception(e, level)
+  if not e or level >= 3 then
+    return
+  end
+  local text = e.type
+  if e.message and level < 2 then
+    text = text and (text .. ": " .. e.message) or e.message
+  end
+  if e.details and level < 1 and text then
+    text = text .. " (" .. e.details .. ")"
+  end
+  return text
+end
+
+local function status(ctx, level)
   local text = ctx.phase or "idle"
   if ctx.reason and ctx.phase == "paused" then
     text = text .. ": " .. ctx.reason
+    local e = exception(ctx.exception, level or 0)
+    if e then
+      text = text .. " " .. e
+    end
   end
   if ctx.exit_code ~= nil then
     text = text .. " (" .. ctx.exit_code .. ")"
@@ -224,6 +244,12 @@ function Layout:_bars()
     end
     local ctx = self.ctx
     local info = status(ctx)
+    for level = 1, 3 do
+      if not ctx.exception or used + vim.fn.strdisplaywidth(info) + 1 <= width then
+        break
+      end
+      info = status(ctx, level)
+    end
     local code = selected == "source" or selected == "assembly"
     if used > width or (code and used + vim.fn.strdisplaywidth(info) + 1 > width) then
       bar = tab(selected) .. (#group.tabs > 1 and "+" or "")

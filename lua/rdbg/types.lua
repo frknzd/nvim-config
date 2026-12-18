@@ -16,6 +16,7 @@
 ---@field root? string Canonical project directory
 ---@field phase RdbgPhase
 ---@field reason? string
+---@field exception? {type?:string, message?:string, details?:string} Exception stop summary
 ---@field exit_code? integer
 
 ---@class RdbgSession

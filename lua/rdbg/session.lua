@@ -28,6 +28,41 @@ local function caller(frames, selected)
   return path
 end
 
+local function text(v)
+  if type(v) == "string" then
+    v = vim.trim((v:gsub("%s+", " ")))
+    return v ~= "" and v or nil
+  end
+end
+
+-- Merge optional DAP ExceptionInfo into what the stopped event provided.
+-- Inner exceptions become details; nothing is invented when fields are absent.
+local function exception(stopped, info)
+  info = info or {}
+  local d = type(info.details) == "table" and info.details or {}
+  local result = {
+    type = text(d.typeName) or text(d.fullTypeName) or text(info.exceptionId) or text(stopped.text),
+    message = text(d.message) or text(info.description) or text(stopped.description),
+  }
+  local causes, inner = {}, d.innerException
+  while type(inner) == "table" and inner[1] and #causes < 4 do
+    local e = inner[1]
+    local kind, message = text(e.typeName) or text(e.fullTypeName), text(e.message)
+    local cause = kind and message and (kind .. ": " .. message) or kind or message
+    if cause then
+      table.insert(causes, cause)
+    end
+    inner = e.innerException
+  end
+  if causes[1] then
+    result.details = "caused by " .. table.concat(causes, "; caused by ")
+  end
+  if result.type == result.message then
+    result.message = nil
+  end
+  return next(result) and result or nil
+end
+
 function Session.new(opts)
   local dap = opts.dap
   if active[dap] then
@@ -121,7 +156,7 @@ function Session:running()
   if c.phase ~= "paused" and c.phase ~= "starting" then
     return
   end
-  c.phase, c.reason = "running", nil
+  c.phase, c.reason, c.exception = "running", nil, nil
   self:publish("phase")
 end
 
@@ -136,7 +171,7 @@ function Session:finish(phase, code, reason)
   if c.phase == phase and code == c.exit_code then
     return
   end
-  c.phase, c.exit_code, c.reason = phase, code, reason
+  c.phase, c.exit_code, c.reason, c.exception = phase, code, reason, nil
   self:publish("phase")
 end
 
@@ -158,7 +193,53 @@ function Session:stop(body, first, previous)
     c.stopped_frame = self.stacks[c.thread_id][1]
     c.frame = c.stopped_frame
   end
+  c.exception = body.reason == "exception" and exception(body) or nil
+  self:exception_info(body)
   self:publish("stop")
+end
+
+-- Ask for ExceptionInfo only when the adapter supports it for a still-stopped
+-- thread. The reply belongs to this stop: selection changes keep it, while a
+-- resume, new stop, restart or disposal discards it.
+function Session:exception_info(body)
+  local c = self.state
+  local s, tid = c.session, c.stopped_thread_id
+  local thread = s.threads and s.threads[tid]
+  if
+    body.reason ~= "exception"
+    or not tid
+    or not (s.capabilities or {}).supportsExceptionInfoRequest
+    or (thread and thread.stopped == false)
+  then
+    return
+  end
+  local stop_id = c.stop_id
+  local function live()
+    local t = s.threads and s.threads[tid]
+    return not self.disposed
+      and not self.closing
+      and self.state == c
+      and c.phase == "paused"
+      and c.stop_id == stop_id
+      and c.session == self.dap.session()
+      and not s.closed
+      and not (t and t.stopped == false)
+  end
+  local sent
+  local ok = pcall(s.request, s, "exceptionInfo", { threadId = tid }, function(err, info)
+    if sent then
+      return
+    end
+    sent = true
+    vim.schedule(function()
+      if err or type(info) ~= "table" or not live() then
+        return
+      end
+      c.exception = exception(body, info)
+      self:publish("data")
+    end)
+  end)
+  return ok
 end
 
 function Session:frames(thread, body, err, pending)

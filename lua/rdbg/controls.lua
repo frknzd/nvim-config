@@ -36,7 +36,13 @@ local view_priorities = {
   },
   stack = { ["row.open"] = 10, return_to_pc = 11 },
   threads = { ["row.open"] = 10, return_to_pc = 11 },
-  breakpoints = { ["row.open"] = 10, ["breakpoint.enable"] = 11, ["breakpoint.delete"] = 12, ["breakpoint.clear"] = 13 },
+  breakpoints = {
+    ["row.open"] = 10,
+    ["breakpoint.enable"] = 11,
+    ["breakpoint.delete"] = 12,
+    ["breakpoint.clear"] = 13,
+    ["breakpoint.edit"] = 14,
+  },
   assembly = { step_over = 10, step_into = 11, ["breakpoint.toggle"] = 12, return_to_pc = 13, continue = 14 },
   source = {
     continue = 10,

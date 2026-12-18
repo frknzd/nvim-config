@@ -96,6 +96,7 @@ local local_keys = {
     { "<CR>", "row.open" },
     { "t", "breakpoint.enable" },
     { "d", "breakpoint.delete" },
+    { "e", "breakpoint.edit" },
   },
   output = {}, -- `i` added for the log buffer only; terminals keep native `i`
   repl = {},
@@ -133,6 +134,7 @@ vim.list_extend(M.ids, {
   "watch.delete",
   "breakpoint.enable",
   "breakpoint.delete",
+  "breakpoint.edit",
 })
 
 local labels = {
@@ -576,6 +578,37 @@ function Keys:register()
   row("watch.delete", "Delete watch", "delete", { "watch" }, "delete")
   row("breakpoint.enable", "Enable / disable breakpoint", "toggle", { "breakpoints" }, "enable")
   row("breakpoint.delete", "Delete breakpoint", "delete", { "breakpoints" }, "delete")
+  -- Source line (Source view or any file window) or a source Breakpoints row.
+  add({
+    id = "breakpoint.edit",
+    label = "Edit breakpoint condition / hit count / log message",
+    hint = "edit",
+    enabled = function(ctx, t)
+      local p = panel("breakpoints")
+      if not p or type(p.edit) ~= "function" then
+        return false, "Breakpoints are unavailable"
+      end
+      if t.view == "breakpoints" then
+        if not t.row then
+          return false, "No row at cursor"
+        end
+        if not t.row.location then
+          return false, "Only source breakpoints have editable settings"
+        end
+      elseif not t.source then
+        return false, "Place the cursor on a source line or breakpoint row"
+      end
+      local fields, reason = p:editable_fields(ctx)
+      return fields ~= nil, reason
+    end,
+    run = function(_, t)
+      local p = panel("breakpoints")
+      if t.view == "breakpoints" then
+        return p:edit(t.row)
+      end
+      return p:edit_source(t.source.buf, t.source.line)
+    end,
+  })
 end
 
 function Keys:_rhs(id, mode)

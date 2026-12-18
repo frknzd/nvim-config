@@ -51,7 +51,7 @@ Controller detaches old placements **before** attaching new ones. `:attach(win)`
 - `workspace.toggle`, `workspace.hide`, `view.<id>` for every `types.views` entry, `view.next`, `view.prev`, `layout.move`, `layout.zoom`, `layout.reset`, `palette`, `help`, `return_to_pc`.
 - `continue`, `pause` (focused running session only), `terminate`, `step_over`, `step_into`, `step_out`, `run_to_cursor`, `evaluate`, `repl.toggle`, `output.input`, `breakpoint.toggle`, `breakpoint.clear`.
 - `assembly.prev` (`[a`), `assembly.next` (`]a`) load adjoining instruction ranges in paused Assembly only. Preserve the browsed instruction, execution and frame selection; refresh cached source matches after extending the model.
-- `row.open` (inspect/select/jump), `row.expand`, `row.collapse`, `row.set`, `watch.add`, `watch.edit`, `watch.delete`, `breakpoint.enable`, `breakpoint.delete`.
+- `row.open` (inspect/select/jump), `row.expand`, `row.collapse`, `row.set`, `watch.add`, `watch.edit`, `watch.delete`, `breakpoint.enable`, `breakpoint.delete`, `breakpoint.edit` (source line or source Breakpoints row; condition/hit count/log message limited to advertised capabilities once initialized; refused while run-to-cursor owns breakpoints; cancel changes nothing, empty input clears a field, disabled breakpoints stay disabled).
 
 ```lua
 -- Inside step_over.enabled after checking paused state:
@@ -60,7 +60,7 @@ if target.view == 'assembly' and not ctx.capabilities.supportsSteppingGranularit
 end
 ```
 
-`keys.new(opts)` exposes `:specs()` for cutover and `:attach(buf,view)` for tool-local mappings; `:dispose()` removes owned bindings. F5/S-F5 continue/terminate, F6 pause, F9 contextual breakpoint, F10/F11 contextual over/into, S-F11 out, C-F10 source run-to-cursor. Preserve leader-d workflows (u toggle, e eval, r REPL, D clear), audit palette shortcut first. Tool normal mode only: Tab/S-Tab cycle, q hide, g? help, Enter open, h/l tree, s set, i/e/d watches, t/d breakpoints; K docs only on instructions. Keep native j/k, source maps, config.navigate and terminal escape.
+`keys.new(opts)` exposes `:specs()` for cutover and `:attach(buf,view)` for tool-local mappings; `:dispose()` removes owned bindings. F5/S-F5 continue/terminate, F6 pause, F9 contextual breakpoint, F10/F11 contextual over/into, S-F11 out, C-F10 source run-to-cursor. Preserve leader-d workflows (u toggle, e eval, r REPL, D clear), audit palette shortcut first. Tool normal mode only: Tab/S-Tab cycle, q hide, g? help, Enter open, h/l tree, s set, i/e/d watches, t/d/e breakpoints; K docs only on instructions. Keep native j/k, source maps, config.navigate and terminal escape.
 
 `.20 controls.new({actions=actions, layout=layout, panels=panels})` owns `:footer(width)`, `:help()`, `:palette()`, `:click(target)` and `:dispose()`. One focused-pane footer, short hints first to drop, no global chrome. Layout renders tab labels; controls routes label clicks to `view.<id>` and disclosure/frame/value clicks to row actions using clicked window, line and byte column, without swallowing native drag/resize. Palette includes shortcuts, disabled reasons and destination chooser; restore focus on cancel.
 

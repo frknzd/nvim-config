@@ -1,8 +1,9 @@
 -- Integration: F9 -> toggle_source(buf,line) or toggle_instruction(assemblyRow.address).
 -- Route leader D through clear(); native clear only knows enabled source signs.
--- Enter/d/t -> open/delete/enable(row). Inject jump_source(buf,line) to route
+-- Enter/d/t/e -> open/delete/enable/edit(row). Inject jump_source(buf,line) to route
 -- through the editable Source panel. Call decorate() after Assembly renders,
 -- including when Breakpoints is hidden. Actions return ok, reason?.
+-- Source lines edit settings via edit_source(buf,line); editable_fields(ctx) guards.
 local api = vim.api
 local Panel = {}
 Panel.__index = Panel
@@ -76,7 +77,7 @@ local function source_toggle(self, buf, line, restore)
       error(err)
     end
   end)
-  if restore then
+  if restore and restore.disabled then
     forget(self, restore)
   end
   sources(self)
@@ -313,6 +314,134 @@ function Panel:delete(row)
   return change(self, row, "delete")
 end
 
+-- Source breakpoint settings, in prompt order. Before initialization (no
+-- session, or starting) every field is offered; afterwards only those the
+-- adapter advertises. Unsupported values are preserved, never cleared.
+local settings = {
+  { key = "condition", label = "Condition", capability = "supportsConditionalBreakpoints" },
+  { key = "hitCondition", label = "Hit count", capability = "supportsHitConditionalBreakpoints" },
+  { key = "logMessage", label = "Log message", capability = "supportsLogPoints" },
+}
+
+function Panel:editable_fields(ctx)
+  if temporary(self) then
+    return nil, "Run to cursor is using temporary breakpoints"
+  end
+  ctx = ctx or self.session:context()
+  local known = ctx.session and ctx.phase ~= "starting"
+  local result = {}
+  for _, field in ipairs(settings) do
+    if not known or (ctx.capabilities or {})[field.capability] == true then
+      table.insert(result, field)
+    end
+  end
+  if #result == 0 then
+    return nil, "Adapter does not support conditions, hit counts or log messages"
+  end
+  return result
+end
+
+-- Apply one field at prompt completion. Re-resolve the breakpoint: it may have
+-- been deleted, re-enabled or moved while the prompt was open.
+local function commit(self, buf, line, original, key, text)
+  if temporary(self) then
+    return false, "Run to cursor is using temporary breakpoints"
+  end
+  local value = vim.trim(text)
+  value = value ~= "" and value or nil
+  local current
+  if original and original.disabled then
+    sources(self)
+    current = self.disabled[original] and original
+  else
+    current = api.nvim_buf_is_valid(buf) and sources(self)[source_id(buf, line)] or nil
+    current = not (current and current.disabled) and current or nil
+  end
+  if original and not current then
+    return false, "Breakpoint no longer exists"
+  end
+  if (current and current[key]) == value then
+    return true
+  end
+  if current and current.disabled then
+    -- Disabled copies keep their settings until re-enabled.
+    current[key] = value
+    sources(self)
+    self.refresh()
+    return true
+  end
+  local restore = {
+    condition = current and current.condition,
+    hitCondition = current and current.hitCondition,
+    logMessage = current and current.logMessage,
+  }
+  restore[key] = value
+  return source_toggle(self, buf, current and current.line or line, restore)
+end
+
+-- Prompt for one supported field (vim.ui.select, then vim.ui.input). Empty
+-- input clears the field, cancel (nil) leaves everything unchanged. Editing a
+-- line without a breakpoint creates one; disabled breakpoints stay disabled.
+function Panel:edit_source(buf, line)
+  local fields, reason = self:editable_fields()
+  if not fields then
+    return false, reason
+  end
+  if not api.nvim_buf_is_loaded(buf) or line < 1 or line > api.nvim_buf_line_count(buf) then
+    return false, "Source line is unavailable"
+  end
+  local original = sources(self)[source_id(buf, line)]
+  local where = vim.fn.fnamemodify(api.nvim_buf_get_name(buf), ":t") .. ":" .. line
+  local token = {}
+  self.prompt = token
+  local function ask(field)
+    if self.prompt ~= token or self.disposed then
+      return
+    end
+    if not field then
+      self.prompt = nil
+      return
+    end
+    local default = original and original[field.key] or ""
+    vim.ui.input({ prompt = field.label .. " at " .. where .. " (empty clears): ", default = default }, function(text)
+      if self.prompt ~= token or self.disposed then
+        return
+      end
+      self.prompt = nil
+      if text == nil then
+        return
+      end
+      local ok, why = commit(self, buf, line, original, field.key, text)
+      if not ok then
+        self.notify(why, vim.log.levels.WARN)
+      end
+    end)
+  end
+  if #fields == 1 then
+    ask(fields[1])
+  else
+    vim.ui.select(fields, {
+      prompt = "Edit breakpoint " .. where,
+      format_item = function(field)
+        local value = original and original[field.key]
+        return field.label .. (value and ": " .. value:gsub("[\r\n]", " ") or "")
+      end,
+    }, ask)
+  end
+  return true
+end
+
+function Panel:edit(row)
+  row = resolve(self, row)
+  if not row then
+    return false, "Breakpoint no longer exists"
+  end
+  if not row.location then
+    return false, "Only source breakpoints have editable settings"
+  end
+  return self:edit_source(row.data.buf, row.data.line)
+end
+
 function Panel:open(row)
   row = resolve(self, row)
   if not row then
@@ -431,6 +560,7 @@ function Panel:dispose()
     return
   end
   self.disposed = true
+  self.prompt = nil
   self:detach()
   for _, listener in ipairs(self.listeners) do
     listener[self] = nil
@@ -459,6 +589,9 @@ function M.new(opts)
     bp = opts.breakpoints or require("dap.breakpoints"),
     assembly = opts.assembly,
     jump_source = opts.jump_source,
+    notify = opts.notify or function(msg, level)
+      vim.notify(msg, level, { title = "Debugger" })
+    end,
     ns = api.nvim_create_namespace("rdbg.breakpoints"),
     disabled = {},
     snapshot = {},

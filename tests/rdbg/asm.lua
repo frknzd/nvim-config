@@ -150,6 +150,17 @@ H.run(function()
   H.eq(2, api.nvim_win_get_cursor(win)[1])
   H.eq(2, marks()[2][2]) -- zero-based PC independent of cursor
   H.eq("RdbgPC", marks()[2][4].line_hl_group)
+  -- splitasm-style source-row colors: same source line -> same group, with a number tone.
+  local rows = {}
+  for _, m in ipairs(api.nvim_buf_get_extmarks(api.nvim_win_get_buf(win), panel.row_ns, 0, -1, { details = true })) do
+    rows[m[2] + 1] = m[4]
+  end
+  assert(rows[4] and rows[4].hl_group:match("^RdbgAsmRow%d%a+$"), "instruction row colored")
+  H.eq(rows[4].hl_group, rows[3].hl_group, "source header shares its instructions' tone")
+  H.eq(rows[4].hl_group .. "Number", rows[4].number_hl_group)
+  H.eq(rows[4].hl_group, rows[8].hl_group, "same source line, same tone")
+  assert(api.nvim_get_hl(0, { name = rows[4].hl_group }).fg, "row group defined")
+  H.eq(nil, rows[11], "rows without a location stay plain")
   panel:detach()
   panel:attach(win)
   panel:render(ctx)

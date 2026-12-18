@@ -46,6 +46,7 @@ H.run(function()
     })
   end
   local stack, threads = new("stack"), new("threads")
+  vim.wo[win].number, vim.wo[win].signcolumn, vim.wo[win].statuscolumn = true, "yes", "%l " -- source-window gutter
   local function show(panel)
     if active then
       active:detach()
@@ -54,6 +55,7 @@ H.run(function()
     panel:attach(win)
     render()
     H.eq("rdbg_" .. panel.id, vim.bo[api.nvim_win_get_buf(win)].filetype)
+    H.eq({ false, false, "no", "" }, { vim.wo[win].number, vim.wo[win].relativenumber, vim.wo[win].signcolumn, vim.wo[win].statuscolumn }, "no gutter")
   end
   local function line(n)
     return api.nvim_buf_get_lines(api.nvim_win_get_buf(win), n - 1, n, false)[1]

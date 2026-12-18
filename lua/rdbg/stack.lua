@@ -56,6 +56,9 @@ function Panel:attach(win)
   end
   self.win, self.tab = win, api.nvim_win_get_tabpage(win)
   api.nvim_win_set_buf(win, self.buf)
+  -- Rows carry their own ->/^ markers; drop the gutter inherited from the source window.
+  local wo = vim.wo[win][0]
+  wo.number, wo.relativenumber, wo.signcolumn, wo.foldcolumn, wo.statuscolumn = false, false, "no", "0", ""
   if self.view then
     api.nvim_win_call(win, function()
       vim.fn.winrestview(self.view)

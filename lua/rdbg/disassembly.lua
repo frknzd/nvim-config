@@ -170,6 +170,61 @@ function Panel:attach(win)
   end
 end
 
+-- splitasm's source-row palette: every instruction takes the tone of its
+-- source line (hue from the line identity, weak/strong alternating by line
+-- number), so the two assembly views look and read the same.
+local palette = {
+  { weak = "#9b8bb0", strong = "#bdb0cd" },
+  { weak = "#8ba2bf", strong = "#aec6de" },
+  { weak = "#7baead", strong = "#9fd0cf" },
+  { weak = "#b09d7d", strong = "#d2bea0" },
+  { weak = "#b08a99", strong = "#d1afbc" },
+  { weak = "#89ad91", strong = "#aed2b5" },
+}
+
+local function hash(s)
+  local h = 2166136261
+  for i = 1, #s do
+    h = (bit.bxor(h, s:byte(i)) * 16777619) % 4294967296
+  end
+  return h
+end
+
+local function darken(color)
+  local r, g, b = color:match("^#(%x%x)(%x%x)(%x%x)$")
+  return ("#%02x%02x%02x"):format(
+    math.max(0, tonumber(r, 16) - 24),
+    math.max(0, tonumber(g, 16) - 24),
+    math.max(0, tonumber(b, 16) - 24)
+  )
+end
+
+local function contrast(color)
+  local r, g, b = color:match("^#(%x%x)(%x%x)(%x%x)$")
+  local y = 0.299 * tonumber(r, 16) + 0.587 * tonumber(g, 16) + 0.114 * tonumber(b, 16)
+  return y >= 140 and "#1a1a1a" or "#f2f2f2"
+end
+
+-- Colorschemes clear highlights; (re)define as defaults on every display.
+local function define_row_groups()
+  for i, entry in ipairs(palette) do
+    for tone, color in pairs({ Weak = entry.weak, Strong = entry.strong }) do
+      api.nvim_set_hl(0, ("RdbgAsmRow%d%s"):format(i, tone), { fg = color, default = true })
+      api.nvim_set_hl(0, ("RdbgAsmRow%d%sNumber"):format(i, tone), {
+        fg = contrast(color),
+        bg = darken(color),
+        default = true,
+      })
+    end
+  end
+end
+
+local function row_group(location)
+  local i = hash(("%s:%d"):format(location.path, location.line)) % #palette + 1
+  local name = ("RdbgAsmRow%d%s"):format(i, location.line % 2 == 0 and "Strong" or "Weak")
+  return name, name .. "Number"
+end
+
 local function mark(self, line, group, prefix)
   if line then
     api.nvim_buf_set_extmark(self.buf, self.ns, line - 1, 0, {
@@ -186,12 +241,23 @@ local function display(self, ctx, model, message)
     model.lines = { "; " .. text(message) }
   end
   api.nvim_buf_clear_namespace(self.buf, self.ns, 0, -1)
+  api.nvim_buf_clear_namespace(self.buf, self.row_ns, 0, -1)
   vim.bo[self.buf].modifiable = true
   api.nvim_buf_set_lines(self.buf, 0, -1, false, model.lines)
   vim.bo[self.buf].modifiable = false
+  define_row_groups()
   for i, row in ipairs(model.rows) do
     if row.data.kind == "source" then
       mark(self, i, "RdbgSource")
+    end
+    if row.location and model.lines[i] then
+      local text_group, number_group = row_group(row.location)
+      api.nvim_buf_set_extmark(self.buf, self.row_ns, i - 1, 0, {
+        end_col = #model.lines[i],
+        hl_group = text_group,
+        number_hl_group = number_group,
+        priority = 140,
+      })
     end
   end
   model.pc = self:line_for_address(ctx.stopped_frame and ctx.stopped_frame.instructionPointerReference)
@@ -287,6 +353,7 @@ function M.new(opts)
     layout = opts.layout,
     refresh = opts.refresh,
     ns = api.nvim_create_namespace("rdbg.assembly"),
+    row_ns = api.nvim_create_namespace("rdbg.assembly.rows"),
     model = build({}),
   }, Panel)
 end

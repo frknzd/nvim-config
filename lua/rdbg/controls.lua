@@ -234,9 +234,9 @@ local function fuzzy_score(query, haystack)
 end
 
 local function stop_insert()
-  if vim.fn.mode():sub(1, 1) == "i" then
-    vim.cmd("stopinsert")
-  end
+  -- Unconditional: also clears a pending startinsert (restart_edit) when the palette
+  -- is confirmed/cancelled synchronously before insert mode actually began.
+  vim.cmd("stopinsert")
 end
 
 local function restore_focus(win)

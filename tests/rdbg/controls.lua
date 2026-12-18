@@ -596,6 +596,21 @@ H.run(function()
   H.eq(true, ok, "return_to_pc dispatched via palette")
   H.eq(11, session:context().frame.id, "returned to PC frame 11")
 
+  -- Synchronous palette():filter():confirm() must not leave a pending startinsert
+  pal = controls:palette()
+  pal:filter("return to pc")
+  H.eq(true, pal:confirm(), "synchronous confirm")
+  local cur_win, cur_buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  local scratch = api.nvim_create_buf(false, true)
+  api.nvim_buf_set_lines(scratch, 0, -1, false, { "abcdef" })
+  api.nvim_win_set_buf(cur_win, scratch)
+  api.nvim_win_set_cursor(cur_win, { 1, 1 })
+  api.nvim_feedkeys("l", "tx", false)
+  H.eq("n", vim.fn.mode(), "no pending startinsert after synchronous confirm")
+  H.eq({ 1, 2 }, api.nvim_win_get_cursor(cur_win), "normal-mode key not swallowed by pending startinsert")
+  api.nvim_win_set_buf(cur_win, cur_buf)
+  api.nvim_buf_delete(scratch, { force = true })
+
   -- Show view via palette
   pal = controls:palette()
   pal:filter("show locals")

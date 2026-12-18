@@ -332,7 +332,6 @@ H.run(function()
       end
     end
   end
-  -- Programmatic palette use: cancel its pending startinsert like a user's Enter would.
   local function palette(...)
     local p = h.controls:palette()
     local results
@@ -341,7 +340,6 @@ H.run(function()
       results = { p:confirm() }
       assert(results[1], results[2])
     end
-    vim.cmd.stopinsert()
     return unpack(results)
   end
   local function winbar(view)

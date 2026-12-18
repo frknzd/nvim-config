@@ -224,12 +224,38 @@ H.run(function()
   H.eq({ "continue", nil }, calls[#calls])
   fails("No debug session", "step_over")
   fails("No debug session", "terminate")
+  fails("No debug session", "pause")
   fails("No debug session", "run_to_cursor")
   fails("Select an instruction", "breakpoint.toggle", { win = wins.assembly, line = 1 })
 
-  -- Running: disabled reason, no execution.
+  -- Pause requires a running session that is still focused at dispatch.
   dap.set_session(s)
-  state.session, state.session_id, state.phase = s, s.id, "running"
+  state.session, state.session_id, state.phase = s, s.id, "starting"
+  fails("Debug session is starting", "pause")
+  for _, phase in ipairs({ "paused", "exited", "disconnected", "error" }) do
+    state.phase = phase
+    fails("Program is not running", "pause")
+  end
+  state.phase = "running"
+  dap.pause = record("pause")
+  assert(registry:status("pause"))
+  dap.set_session(fake:session())
+  fails("No debug session", "pause")
+  dap.set_session(s)
+  s.stopped_thread_id = 7
+  fails("Program is not running", "pause")
+  s.stopped_thread_id = nil
+  dap.pause = function()
+    error("interrupt failed", 0)
+  end
+  fails("Pause failed: interrupt failed", "pause")
+  dap.pause = record("pause")
+  local before_pause = #calls
+  assert(registry:dispatch("pause"))
+  H.eq(before_pause + 1, #calls)
+  H.eq({ "pause" }, calls[#calls])
+  H.eq("running", state.phase)
+
   H.eq({ false, "Program is running" }, { registry:status("continue") })
   fails("Program is running", "continue")
   fails("Program is running", "step_into")

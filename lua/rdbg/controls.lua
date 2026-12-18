@@ -52,6 +52,7 @@ local view_priorities = {
 }
 
 local global_priorities = {
+  pause = 9, -- Keep the interrupt shortcut visible even in narrow running panes.
   palette = 30,
   help = 31,
   continue = 50,

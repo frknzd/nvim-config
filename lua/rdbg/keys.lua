@@ -17,7 +17,7 @@
 --   Keys.display()         -- id -> displayed keys; pass to actions.new({ keys = ... })
 --
 -- Handler ownership (for .14): actions.lua registers the core ids (continue,
--- terminate, step_*, run_to_cursor, breakpoint.toggle/clear). keys.lua
+-- pause, terminate, step_*, run_to_cursor, breakpoint.toggle/clear). keys.lua
 -- registers every other contract id (see M.ids) unless opts.register == false;
 -- controls.lua registers nothing and only consumes the registry. Pass
 -- opts.skip = { [id] = true } to let composition register a handler itself.
@@ -39,6 +39,7 @@ local global = {
   { "<F5>", "continue", "Debug: Start / Continue" },
   { "<S-F5>", "terminate", "Debug: Terminate" },
   { "<F17>", "terminate", "Debug: Terminate (S-F5)" },
+  { "<F6>", "pause", "Debug: Pause" },
   { "<F9>", "breakpoint.toggle", "Debug: Toggle Breakpoint" },
   { "<F10>", "step_over", "Debug: Step Over" },
   { "<F11>", "step_into", "Debug: Step Into" },

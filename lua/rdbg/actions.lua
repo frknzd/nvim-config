@@ -12,7 +12,7 @@
 --   registry:status(id, target?)         -- enabled, reason? (palette/footer, no run)
 --   registry:target()                    -- capture focus before opening a palette
 --
--- Core ids, in order: continue, terminate, step_over, step_into, step_out,
+-- Core ids, in order: continue, pause, terminate, step_over, step_into, step_out,
 -- run_to_cursor, breakpoint.toggle, breakpoint.clear (see M.core_ids).
 --
 -- Target input (all optional; missing parts come from the focused window):
@@ -45,6 +45,7 @@ Registry.__index = Registry
 
 M.core_ids = {
   "continue",
+  "pause",
   "terminate",
   "step_over",
   "step_into",
@@ -56,6 +57,7 @@ M.core_ids = {
 
 local default_keys = {
   continue = { "<F5>" },
+  pause = { "<F6>" },
   terminate = { "<S-F5>" },
   step_over = { "<F10>" },
   step_into = { "<F11>" },
@@ -378,6 +380,24 @@ local function core(self)
       end,
       run = function()
         dap.continue()
+      end,
+    },
+    pause = {
+      label = "Pause",
+      hint = "pause",
+      enabled = function(ctx)
+        local s, reason = live(dap, ctx)
+        if not s then
+          return false, reason
+        end
+        if ctx.phase ~= "running" or s.stopped_thread_id then
+          return false, ctx.phase == "starting" and phases.starting or "Program is not running"
+        end
+        return true
+      end,
+      run = function()
+        -- Let dap select a thread; only a stopped event changes the workspace.
+        dap.pause()
       end,
     },
     terminate = {

@@ -177,6 +177,14 @@ function Session:finish(phase, code, reason)
   if c.phase == phase and code == c.exit_code then
     return
   end
+  -- CodeLLDB's integrated terminal runs a helper, not the debuggee. Capture
+  -- its identity before dap drops the session; never infer it from output.
+  local buf = c.session and c.session.term_buf
+  if phase == "exited" and buf and vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].channel > 0 then
+    local argv = vim.api.nvim_get_chan_info(vim.bo[buf].channel).argv
+    local job = argv and argv[1] and vim.fs.basename(argv[1])
+    c.terminal_helper = job == "codelldb-launch" or job == "codelldb-launch.exe"
+  end
   c.phase, c.exit_code, c.reason, c.exception = phase, code, reason, nil
   self:publish("phase")
 end

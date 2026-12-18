@@ -18,6 +18,7 @@
 ---@field reason? string
 ---@field exception? {type?:string, message?:string, details?:string} Exception stop summary
 ---@field exit_code? integer
+---@field terminal_helper? boolean Terminal job is separate from the program
 
 ---@class RdbgSession
 ---@field context fun(self:RdbgSession):RdbgContext

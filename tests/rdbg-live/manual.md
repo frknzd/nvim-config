@@ -28,7 +28,18 @@ directory. A successful run checks the assertions, **not** absence of the defect
 | Data breakpoints | `B` on Watch and Locals offered read/write/readWrite; cancelled Watch prompt, picked write in Locals. Listed (`data`), stopped at `paused: data breakpoint` with `* 45` (`write-stop`), then deleted. | `write` truncated to `wri` even at wide size (nvim-3n4). |
 | Memory | `m` on Locals total: base address, `+0x00  28 00 00 00` through `+0x7C`. `]m` advances exactly 128 bytes, `[m` returns; after F10 `Stale snapshot` (`memory*`). | Four bytes/row waste wide space (nvim-qcd). |
 | Pause / exception | F6 at blocking stdin stops in `read`: `paused: exception Signal: signal SIGSTOP`, Assembly still populated, `No readable source for this frame`. At 34×22 only `paused: exception` remains; enlarging restores the message and F5 clears it (`exception*`). Palette/help show F6 disabled while paused. | A real signal exception, not a Rust panic or a nested exception details payload. |
-| Terminal / exit | Output `i`, send `hello`, Ctrl-\\ Ctrl-n; `received: hello`, `exited (0)` and stale snapshot remain until q. `restored` has original window IDs/layout, one tab, unsaved `KEEP THIS` split and working leader keys. | **Conflicting status:** Output also printed `EOF while parsing a value` and `[Process exited 1]` (nvim-ai1). Layout restoration does not imply cursor restoration. |
+| Terminal / exit | Output `i`, send `hello`, Ctrl-\\ Ctrl-n; `received: hello`, `exited (0)` and stale snapshot remain until q. `restored` has original window IDs/layout, one tab, unsaved `KEEP THIS` split and working leader keys. | `exit` (pause/resume) and `exit-failure` (no stop) distinguish program exits 0 and 7 from the terminal helper below. Layout restoration does not imply cursor restoration. |
+
+### CodeLLDB integrated terminal (nvim-ai1)
+
+`Program` is the DAP `exited.exitCode`. When the terminal job is `codelldb-launch`,
+Neovim's `[Process exited …]` reports that helper, **not** the program sharing its TTY.
+With CodeLLDB 1.12.3, nvim-dap's `dap.server_executable` close hook sends SIGTERM on
+`terminated`, which can interrupt [Terminal::drop](https://github.com/vadimcn/codelldb/blob/v1.12.3/src/codelldb/src/terminal.rs)
+before it writes the JSON reply. The helper then prints `EOF while parsing a value` and exits 1.
+This reproduced without rdbg for program exits 0 and 7, both with and without pause/resume.
+Delaying SIGTERM in an isolated diagnostic let the helper exit 0 in all four runs. rdbg leaves
+adapter cleanup to nvim-dap rather than replacing its private hook or filtering terminal text.
 
 ## UNOBSERVED — human checks still open
 

@@ -33,7 +33,8 @@ def launch():
     let mut line = String::new();
     println!("rdbg input?");
     std::io::stdin().read_line(&mut line).unwrap();
-    println!("received: {line}");''')
+    println!("received: {line}");
+    if line.trim() == "fail" { std::process::exit(7); }''')
     assert "BREAK HERE" in source.splitlines()[18] and source != fixture
     (PROJECT / "fixture.rs").write_text(source)
     subprocess.run(["rustc", "-g", PROJECT / "fixture.rs", "-o", PROJECT / "fixture"], check=True)
@@ -315,7 +316,7 @@ def execution():
     send("i")
     wait(until=lambda _: rpc("mode()") == "t")
     send("hello", "Enter", "C-\\", "C-n")
-    wait("received: hello", "exited (0)")
+    wait("received: hello", "Program exited (0)", "Program: 0  [Process]: helper", "[Process exited ")
     snap("exit")
     send("q")
     wait("KEEP THIS", until=lambda s: "Assembly" not in s)
@@ -367,6 +368,18 @@ def test():
     wait(" 19")
     send(" db")
     wait(until=lambda s: " 19" not in s)
+
+    # No breakpoint or pause this time. The terminal job need not exit with 7.
+    send("F5")
+    if "1. rdbg-ui" in wait(until=lambda s: "1. rdbg-ui" in s or "running" in s):
+        send("Enter")
+    palette("Show Output")
+    focus("output", "rdbg input?")
+    send("i")
+    wait(until=lambda _: rpc("mode()") == "t")
+    send("fail", "Enter", "C-\\", "C-n")
+    wait("received: fail", "Program exited (7)", "Program: 7  [Process]: helper", "[Process exited ")
+    snap("exit-failure")
 
 
 def cleanup():

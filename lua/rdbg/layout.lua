@@ -200,7 +200,7 @@ local function exception(e, level)
 end
 
 local function status(ctx, level)
-  local text = ctx.phase or "idle"
+  local text = ctx.phase == "exited" and "Program exited" or ctx.phase or "idle"
   if ctx.reason and ctx.phase == "paused" then
     text = text .. ": " .. ctx.reason
     local e = exception(ctx.exception, level or 0)
@@ -252,8 +252,12 @@ function Layout:_bars()
       end
       info = status(ctx, level)
     end
-    local code = selected == "source" or selected == "assembly"
-    if used > width or (code and used + vim.fn.strdisplaywidth(info) + 1 > width) then
+    local helper = selected == "output" and ctx.terminal_helper
+    if helper then
+      info = "Program: " .. (ctx.exit_code or "?") .. "  [Process]: helper"
+    end
+    local needs_status = selected == "source" or selected == "assembly" or helper
+    if used > width or (needs_status and used + vim.fn.strdisplaywidth(info) + 1 > width) then
       bar = tab(selected) .. (#group.tabs > 1 and "+" or "")
       used = #labels[selected] + 3
     end
@@ -261,7 +265,12 @@ function Layout:_bars()
       bar = bar .. "[instruction] "
       used = used + 14
     end
-    if selected == "source" then
+    if helper then
+      if used + #info + 1 > width then
+        info = "Program: " .. (ctx.exit_code or "?") .. "  Job: helper"
+      end
+      bar = bar .. "%=" .. escape(info) .. " "
+    elseif selected == "source" then
       if used + vim.fn.strdisplaywidth(info) + 1 > width and ctx.reason then
         info = status(vim.tbl_extend("force", ctx, { reason = false }))
       end

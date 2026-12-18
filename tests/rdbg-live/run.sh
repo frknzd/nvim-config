@@ -53,7 +53,7 @@ if [ "$configured" = yes ]; then
     -c 'lua local ok,err=xpcall(dofile, debug.traceback, "tests/rdbg-live/configured.lua"); if not ok then print(err); vim.cmd("cquit 1") end' \
     -c 'qa!'
 fi
-for t in smoke workspace cpp python node; do
+for t in smoke workspace cpp python node memory; do
   check "live-$t" nvim --headless --clean -l "tests/rdbg-live/$t.lua"
 done
 RDBG_REPORT="$out/latency.json"

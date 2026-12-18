@@ -38,6 +38,29 @@ function M.new(opts, bridge)
   end
 
   local close, disposed
+  -- Pinned initialize params omit supportsMemoryReferences, and CodeLLDB
+  -- then drops Variable.memoryReference despite supportsReadMemoryRequest.
+  -- rdbg consumes references, so opt sessions initialized while this bridge
+  -- is active in. Keep an explicit client value; never infer addresses.
+  local class = opts.session_class
+  if class == nil and dap == package.loaded.dap then
+    local ok, mod = pcall(require, "dap.session")
+    class = ok and type(mod) == "table" and mod or nil
+  end
+  local request = class and rawget(class, "request")
+  if type(request) == "function" then
+    install(class, "request", function(s, command, args, ...)
+      if
+        not disposed
+        and command == "initialize"
+        and type(args) == "table"
+        and args.supportsMemoryReferences == nil
+      then
+        args.supportsMemoryReferences = true
+      end
+      return request(s, command, args, ...)
+    end)
+  end
   local stops = setmetatable({}, { __mode = "k" })
   local function focus(s)
     if disposed or dap.session() ~= s or s == bridge.state.session then

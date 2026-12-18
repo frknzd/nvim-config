@@ -96,7 +96,7 @@ local local_keys = {
     { "e", "watch.edit" },
     { "d", "watch.delete" },
   }),
-  stack = { { "<CR>", "row.open" } },
+  stack = { { "<CR>", "row.open" }, { "l", "row.expand" } },
   threads = { { "<CR>", "row.open" } },
   breakpoints = {
     { "<CR>", "row.open" },
@@ -578,8 +578,8 @@ function Keys:register()
     add(Actions.row_action({ id = id, label = label, hint = hint, views = views, method = method, enabled = enabled }))
   end
   row("row.open", "Open / inspect row", "open", row_views, "open")
-  row("row.expand", "Expand", "expand", tree_views, "expand", function(_, t)
-    if not t.row.expandable or t.row.expanded then
+  row("row.expand", "Expand", "expand", { "locals", "watch", "registers", "stack" }, "expand", function(_, t)
+    if not t.row.expandable or (t.row.expanded and t.view ~= "stack") then
       return false, "Nothing to expand"
     end
     return true

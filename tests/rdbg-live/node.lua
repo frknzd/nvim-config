@@ -237,7 +237,7 @@ local function settled(label, path, line, name)
     return win
       and real(api.nvim_buf_get_name(api.nvim_win_get_buf(win))) == path
       and api.nvim_win_get_cursor(win)[1] == line
-      and has_line("stack", "^ " .. name, fn.fnamemodify(path, ":t") .. ":" .. line)
+      and has_line("stack", " " .. name .. " ", fn.fnamemodify(path, ":t") .. ":" .. line)
       and panel.ready
       and panel.generation == ctx.generation
       and t.panels.stack.generation == ctx.generation
@@ -338,7 +338,7 @@ local function scenario(kind, spec)
   assert(real(frames[2].source.path) == path, "Caller source: " .. tostring(frames[2].source.path))
   note("%s stack: %s", kind, table.concat(names, " "))
   assert(#marks("RdbgPC") == 1 and marks("RdbgPC")[1] == brk, "PC mark")
-  assert(has_line("stack", "->^ calculate " .. base .. ":" .. brk), "Stack panel PC row")
+  assert(has_line("stack", "➜ calculate ", base .. ":" .. brk), "Stack panel PC row")
   for i = 1, 3 do -- user frames resolve to the authored file, never the emitted JS
     assert(real(frames[i].source.path) == path, "Frame source: " .. tostring(frames[i].source.path))
   end
@@ -348,12 +348,12 @@ local function scenario(kind, spec)
   H.wait(kind .. " threads panel", function()
     -- js-debug names the thread after the child target ("main.js [pid]").
     return t.panels.threads.generation == t.session:context().generation
-      and has_line("threads", "->^ " .. ctx.thread_id .. " stopped " .. child.config.name)
+      and has_line("threads", "➜ │", " " .. ctx.thread_id .. " │", "stopped", child.config.name)
   end)
-  local thread_line = has_line("threads", "->^ ")
+  local thread_line = has_line("threads", "➜ ")
   t.layout:show_view("stack")
   H.wait(kind .. " stack view back", function()
-    return has_line("stack", "->^ calculate " .. base .. ":" .. brk)
+    return has_line("stack", "➜ calculate ", base .. ":" .. brk)
   end)
   note("%s threads: %s", kind, vim.trim(thread_line))
 
@@ -406,7 +406,7 @@ local function scenario(kind, spec)
   local row
   for line = 1, api.nvim_buf_line_count(t.panels.stack.buf) do
     local r = t.panels.stack:row(line)
-    if r and r.data.kind == "frame" and lines("stack")[line]:find("main " .. base .. ":" .. caller, 1, true) then
+    if r and r.data.kind == "frame" and lines("stack")[line]:find("main ", 1, true) and lines("stack")[line]:find(base .. ":" .. caller, 1, true) then
       row = r
     end
   end

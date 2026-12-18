@@ -44,7 +44,7 @@ H.run(function(t)
     local function ready(line)
       local ctx = h.session:context()
       local asm, swin = P.assembly, layout:win("source")
-      local top = api.nvim_buf_get_lines(P.stack.buf, 0, 1, false)[1] or ""
+      local top = api.nvim_buf_get_lines(P.stack.buf, 1, 2, false)[1] or ""
       return ctx.phase == "paused"
         and ctx.frame
         and (not line or ctx.frame.line == line)
@@ -185,9 +185,9 @@ H.run(function(t)
 
     -- Stack selection inspects the caller; return to PC restores.
     H.wait("caller row", function()
-      return P.stack:row(2) ~= nil
+      return P.stack:row(3) ~= nil
     end)
-    assert(P.stack:open(P.stack:row(2)))
+    assert(P.stack:open(P.stack:row(3)))
     assert(h:settle())
     local caller = h.session:context().frame.name
     assert(h:dispatch("return_to_pc"))

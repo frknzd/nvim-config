@@ -763,7 +763,7 @@ H.run(function()
     end
     local function marker(n)
       local l = api.nvim_buf_get_lines(api.nvim_win_get_buf(stack_win), n - 1, n, false)[1] or ""
-      return l:sub(1, 3)
+      return vim.trim(l):sub(1, 3)
     end
     local reg = Actions.new({ session = bridge, layout = fl, panels = { stack = panel }, dap = f.dap })
     notes = {}
@@ -806,7 +806,7 @@ H.run(function()
     local exec = native.current_frame
     H.eq(11, exec.id)
     H.eq(11, bridge:context().frame.id)
-    H.eq("->^", marker(1))
+    H.eq("➜", marker(2))
 
     -- Innermost: dj refused, selection unchanged.
     id, why = press("<leader>dj")
@@ -815,8 +815,8 @@ H.run(function()
     -- dk walks toward the caller, like dap.up().
     id, why = press("<leader>dk")
     H.eq({ 12, nil }, { id, why }, "dk -> caller")
-    H.eq("-> ", marker(1))
-    H.eq("  ^", marker(2), "Call Stack marks inspected frame")
+    H.eq("➜", marker(2))
+    H.eq("◆", marker(3), "Call Stack marks inspected frame")
     id = press("<leader>dk")
     H.eq(13, id, "dk -> outermost")
     id, why = press("<leader>dk")
@@ -825,11 +825,11 @@ H.run(function()
     -- dj walks back toward the callee, like dap.down().
     id = press("<leader>dj")
     H.eq(12, id, "dj -> callee")
-    H.eq("  ^", marker(2))
+    H.eq("◆", marker(3))
     -- Execution never moved: native current_frame, stopped frame, PC marker.
     assert(native.current_frame == exec, "native current_frame unchanged")
     H.eq(11, bridge:context().stopped_frame.id)
-    H.eq("->", marker(1):sub(1, 2))
+    H.eq("➜", marker(2))
     H.eq(1, #f.log, "no protocol requests for frame selection")
     H.eq(true, select(1, reg:status("frame.up")))
     H.eq(true, select(1, reg:status("frame.down")))
@@ -840,7 +840,7 @@ H.run(function()
     press("<leader>dk")
     id, why = press("<leader>dk")
     H.eq({ 14, nil }, { id, why }, "dk into paged frame")
-    H.eq("  ^", marker(4))
+    H.eq("◆", marker(6))
     id = press("<leader>dj")
     H.eq(13, id)
 

@@ -118,7 +118,7 @@ def layouts():
     focus("source", "->L19", "fixture::calculate:", "rdbg start", "+ record")
     wide = snap("200x50")
     assert re.search(r"▎. Source \[F10/F11: line\] +paused: breakpoint #1 · fixture::calculate:19 │▎. Assembly .*│▎. Stack", wide)
-    assert "│->^ fixture::calculate fixture.rs:19" in wide
+    assert re.search(r"│  ➜ fixture::calculate +fixture\.rs:19", wide)
     assert "│▎ Output   REPL" in wide and ":>" not in wide
     assert highlight("200x50", "L17 0x")[1] != highlight("200x50", "L18 0x")[1]
     assert highlight("200x50", "L17 0x", 4)[0] != highlight("200x50", "L18 0x", 4)[0]
@@ -241,20 +241,20 @@ def navigation():
     send("h")
     wait("+ record")
     click("Stack   Threads")
-    click("fixture::report fixture.rs:41", count=2)
-    focus("stack", "inspecting · fixture::report:41", "^ fixture::report")
+    click("    fixture::report", count=2)
+    focus("stack", "inspecting · fixture::report:41", "◆ fixture::report")
     assert rpc("mode()") == "n" and int(rpc("g:rdbg_ui_opens")) == opens + 3
     snap("caller")
     send(" dk")
-    wait("^ fixture::main")
+    wait("◆ fixture::main")
     send(" dj")
-    wait("^ fixture::report")
+    wait("◆ fixture::report")
     send(" d.")
-    wait("->^ fixture::calculate")
-    send("2G", "Enter")
-    wait("^ fixture::report")
+    wait("➜ fixture::calculate", until=lambda s: "◆ fixture::report" not in s)
+    send("3G", "Enter")
+    wait("◆ fixture::report")
     send(" d.")
-    wait("->^ fixture::calculate")
+    wait("➜ fixture::calculate", until=lambda s: "◆ fixture::report" not in s)
     send("g?")
     wait("Help · Stack", "Pause  [disabled: Program is not running]", "<F6>")
     snap("help")

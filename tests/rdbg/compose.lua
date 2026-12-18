@@ -363,8 +363,9 @@ H.run(function()
     if layout:win("stack") then
       for i, line in ipairs(lines("stack")) do
         local r = panels.stack:row(i)
-        local selected, pc = line:sub(3, 3) == "^", line:sub(1, 2) == "->"
-        H.eq(selected, r.data.frame_id == ctx.frame.id, label .. ": stack selection")
+        local marker = vim.trim(line):sub(1, 3)
+        local selected, pc = marker == "◆", marker == "➜"
+        H.eq(selected, r.data.frame_id == ctx.frame.id and not pc, label .. ": stack selection")
         H.eq(pc, r.data.frame_id == ctx.stopped_frame.id, label .. ": stack pc")
       end
     end
@@ -389,6 +390,7 @@ H.run(function()
 
   ------------------------------------------------------------ start
   local s = f:session()
+  s.config.cwd = H.state
   current = s
   s.capabilities.supportsDisassembleRequest = true
   dap.set_session(s)
@@ -428,7 +430,7 @@ H.run(function()
   -- Click the caller frame: frame-dependent views follow, no extra stack reads.
   disassemble("0x2008")
   f:expect("scopes", { frameId = 12 })
-  local ok2, why = h.controls:click({ win = layout:win("stack"), line = 2, col = 4 })
+  local ok2, why = h.controls:click({ win = layout:win("stack"), line = 3, col = 4 })
   assert(ok2, why)
   assert(h:settle())
   reply(last("disassemble"), instructions("0x2008", 16))
@@ -449,7 +451,7 @@ H.run(function()
   consistent("return to pc")
   disassemble("0x2008")
   f:expect("scopes", { frameId = 12 })
-  assert(h:dispatch("row.open", { win = layout:win("stack"), line = 2 }))
+  assert(h:dispatch("row.open", { win = layout:win("stack"), line = 3 }))
   assert(h:settle())
   local stale_asm, stale_scopes = last("disassemble"), last("scopes")
   disassemble("0x1004")
@@ -615,7 +617,7 @@ H.run(function()
   assert(layout:visible(), "final snapshot stays visible")
   assert(winbar("source"):find("exited (0)", 1, true), winbar("source"))
   local final = lines("stack")
-  assert(final[1]:find("exited 0", 1, true) and final[2]:find("mix", 1, true), final[1])
+  assert(final[1]:find("exited 0", 1, true) and final[3]:find("mix", 1, true), final[1])
   assert(find_row(panels.locals, "x"), "final locals retained")
   assert(vim.tbl_contains(lines("assembly"), " 0x1004:\t\tadd eax, ecx"), "final assembly retained")
   H.eq(false, (h:dispatch("step_over", { view = "source" })), "stepping disabled after exit")
@@ -631,6 +633,7 @@ H.run(function()
 
   ------------------------------------------------------------ restart, hidden exit
   local s2 = f:session()
+  s2.config.cwd = H.state
   current = s2
   s2.capabilities.supportsDisassembleRequest = true
   dap.set_session(s2)
@@ -661,6 +664,7 @@ H.run(function()
 
   ------------------------------------------------------------ failed launch, teardown
   local s3 = f:session()
+  s3.config.cwd = H.state
   current = s3
   dap.set_session(s3)
   assert(h:settle())

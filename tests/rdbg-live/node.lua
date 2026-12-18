@@ -5,8 +5,10 @@
 -- RDBG_TSC (typescript/bin/tsc, or "none"). RDBG_REQUIRE_TS=1 fails instead of skipping TS
 -- when no local compiler is found. RDBG_FORCE_FAILURE=1 fails at the first stop.
 -- Diagnostics: RDBG_DAP_LOG=TRACE (tail printed on failure), RDBG_JS_TRACE=<file>
--- (js-debug verbose log), RDBG_NO_WORKSPACE=1 omits __workspaceFolder to reproduce
--- the unbound pre-load TypeScript breakpoint (expected to fail).
+-- (js-debug verbose log), RDBG_NO_WORKSPACE=1 omits __workspaceFolder, outFiles and
+-- resolveSourceMapLocations (like LazyVim's configs) so rdbg.jsdebug's on_config
+-- hook must supply them; adding RDBG_NO_HOOK=1 skips the hook and reproduces the
+-- unbound pre-load TypeScript breakpoint (expected to fail).
 -- No downloads: every dependency must already exist locally.
 local H = dofile("tests/rdbg-live/harness.lua") -- reuses H.root and H.wait only
 local api, fn, uv = vim.api, vim.fn, vim.uv
@@ -133,6 +135,9 @@ local function compose()
   assert(real(loaded) == real(deps.dap .. "/lua/dap.lua"), "Unexpected dap: " .. loaded)
   assert(not next(dap.sessions()) and not dap.adapters["pwa-node"], "Expected a fresh nvim-dap")
   t.dap = dap
+  if vim.env.RDBG_NO_HOOK ~= "1" then
+    t.unhook = load("rdbg.jsdebug").install(dap)
+  end
   local Session, Layout = load("rdbg.session"), load("rdbg.layout")
   local Source, Stack = load("rdbg.source"), load("rdbg.stack")
   local Variables, Output = load("rdbg.variables"), load("rdbg.output")
@@ -275,6 +280,7 @@ local function scenario(kind, spec)
   require("dap.breakpoints").set({}, buf, brk)
   local before = vim.tbl_count(dap.sessions())
   assert(before == 0, "Leftover session before " .. kind)
+  local explicit = vim.env.RDBG_NO_WORKSPACE ~= "1"
   dap.run({
     type = "pwa-node",
     request = "launch",
@@ -283,17 +289,24 @@ local function scenario(kind, spec)
     cwd = t.dir,
     -- Without __workspaceFolder js-debug's dapDebugServer resets rootPath, which
     -- empties outFiles and disables breakpoint prediction for source maps.
-    __workspaceFolder = vim.env.RDBG_NO_WORKSPACE ~= "1" and t.dir or nil,
+    __workspaceFolder = explicit and t.dir or nil,
     runtimeExecutable = deps.node,
     console = "internalConsole",
     sourceMaps = true,
     trace = vim.env.RDBG_JS_TRACE and { logFile = vim.env.RDBG_JS_TRACE } or nil,
-    outFiles = { t.dir .. "/**/*.js" },
-    resolveSourceMapLocations = { t.dir .. "/**" },
+    outFiles = explicit and { t.dir .. "/**/*.js" } or nil,
+    resolveSourceMapLocations = explicit and { t.dir .. "/**" } or nil,
     skipFiles = { "<node_internals>/**" },
   })
   local parent = assert(dap.session(), "No js-debug session")
   t.owned[parent] = true
+  note(
+    "%s config: __workspaceFolder=%s outFiles=%s (%s)",
+    kind,
+    tostring(parent.config.__workspaceFolder),
+    table.concat(parent.config.outFiles or {}, ","),
+    explicit and "explicit" or (t.unhook and "rdbg.jsdebug" or "none")
+  )
 
   -- Breakpoint in the source (.ts for TypeScript), reported through rdbg.session.
   local ctx = wait_stop(kind .. " breakpoint", 0, path, brk, "calculate")
@@ -474,6 +487,9 @@ local function cleanup()
     end
     dap.adapters["pwa-node"] = nil
     pcall(require("dap.breakpoints").clear)
+    if t.unhook then
+      t.unhook()
+    end
   end
   if t.unsubscribe then
     t.unsubscribe()

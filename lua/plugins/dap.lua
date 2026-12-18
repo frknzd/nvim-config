@@ -6,6 +6,8 @@ return {
     -- so the first session works even when rustaceanvim loads dap without a keypress.
     opts = function()
       require("rdbg").setup()
+      -- js-debug needs __workspaceFolder/outFiles for pre-launch TS breakpoints.
+      require("rdbg.jsdebug").install()
     end,
     keys = function(_, keys)
       for _, spec in ipairs(require("rdbg").keys()) do

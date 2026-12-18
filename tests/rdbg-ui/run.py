@@ -320,24 +320,30 @@ def watches_memory():
     send("BTab")  # tmux name for Shift-Tab (CSI Z)
     focus("locals", "▸ record")
     send("4Gm")
-    page = focus("memory", "+0x00  28 00 00 00")
-    base = int(re.search(r"^0x[\da-fA-F]+", page, re.M)[0], 16)
+    page = focus("memory", "Fmt: 1-byte hex", "  28 00 00 00")
+    base = int(re.search(r"Address: (0x[\da-fA-F]+) ▏ total", page)[1], 16)
+    # Rows carry exact absolute addresses, padded to the widest on the page.
+    digits = max(len(f"{base:X}"), len(f"{base + 127:X}"))
+    row = lambda offset: f"0x{base + offset:0{digits}X}  "
+    assert row(0) + "28 00 00 00" in page
     wide = snap("memory")
-    assert "+0x60" in wide and "+0x70" not in wide
-    send("5G108|")  # final byte in the wide dump
-    wait(until=lambda _: rpc('col(".")') == "108")
-    resize(40, 32, "+0x7C", name="memory-narrow")
-    assert rpc('getline(".")').startswith("+0x7C") and rpc('col(".")') == "17"
-    resize(200, 50, "+0x60", name="memory-wide")
-    assert rpc('getline(".")').startswith("+0x60") and rpc('col(".")') == "108"
+    assert row(0x60) in wide and row(0x70) not in wide
+    last = digits + 105  # 1-based column of byte 31 in a 32-byte row
+    send(f"5G{last}|")  # final byte in the wide dump
+    wait(until=lambda _: rpc('col(".")') == str(last))
+    resize(40, 32, row(0x7C), name="memory-narrow")
+    assert rpc('getline(".")').startswith(row(0x7C)) and rpc('col(".")') == str(digits + 14)
+    resize(200, 50, row(0x60), name="memory-wide")
+    assert rpc('getline(".")').startswith(row(0x60)) and rpc('col(".")') == str(last)
     for key, offset in (("]m", 128), ("[m", 0)):
         send(key)
-        wait("+0x00", until=lambda s: re.search(rf"^0x0*{base+offset:x}\b", s, re.M | re.I))
+        wait("Address:", until=lambda s: re.search(rf"Address: 0x0*{base+offset:x}\b", s, re.I))
         snap(f"memory-{offset}")
-    wait("+0x60")
+    wait(row(0x60))
+    # The remembered expression is re-evaluated on every stop (no stale snapshot).
     send("F10")
-    wait("Stale snapshot", "· fixture::calculate:20")
-    snap("memory-stale")
+    wait("· fixture::calculate:20", "▏ total", row(0x60))
+    assert "Stale snapshot" not in snap("memory-reeval")
     send("Tab")
     focus("locals")
     wait(until=lambda s: re.search(r"^●.*  42 ", s, re.M))
@@ -358,33 +364,33 @@ def breakpoints():
     send("Enter")
     focus("locals")
     palette("Show Breakpoints")
-    focus("breakpoints", "│[enabled] write total", "[enabled] fixture.rs:19")
+    focus("breakpoints", "│☑ ● write total", "☑ ● fixture.rs:19", "Location")
     snap("data")
     # State, access and variable lead the row so narrow rails keep them; <CR> shows the rest.
-    resize(120, 32, "[enabled] write total", name="data-120x32")
+    resize(120, 32, "☑ ● write total", name="data-120x32")
     palette("Show Breakpoints")
     focus("breakpoints")
-    send("2G", "Enter")
+    send("3G", "Enter")  # line 1 is the column header
     # The notifier float blends with the rail below it, so read its text via RPC.
     last = "luaeval(\"(function(h) return h[#h] and h[#h].msg or '' end)(Snacks.notifier.get_history())\")"
     wait("Debugger", until=lambda _: re.fullmatch(
         r"Data breakpoint: total\nBreak on: write\nTarget: 4 bytes at \w+ \(total\)\nStatus: enabled", rpc(last)))
     snap("data-detail")
-    resize(200, 50, "│[enabled] write total", "[enabled] fixture.rs:19", name="data-wide")
-    send("gge")
+    resize(200, 50, "│☑ ● write total", "☑ ● fixture.rs:19", name="data-wide")
+    send("2Ge")
     wait("Condition", "Hit count", "Log message")
     snap("edit")
     send("Enter")
     wait("Condition at fixture.rs:19")
     send("total == 40", "Enter")
-    wait("if total == 40")
+    wait("Condition", until=lambda s: re.search(r"☑ ● fixture\.rs:19 +total == 40", s))
     snap("condition")
     send("F5")
     wait("paused: data breakpoint", "· fixture::calculate")
     wait(until=lambda s: re.search(r"^●.*  45 ", s, re.M))
     snap("write-stop")
-    send("2Gd")
-    wait(until=lambda s: "[enabled] write total" not in s)
+    send("3Gd")
+    wait(until=lambda s: "☑ ● write total" not in s)
     palette("Show Source")
     focus("source")
     send("19G")
@@ -414,7 +420,7 @@ def execution():
         focus("source", f"fixture.rs:{line} ")
     snap("log-and-hit")
     send("F5")
-    wait("· fixture::calculate:35", "35 hits 1", "│    rdbg-trace")
+    wait("· fixture::calculate:35", "│    rdbg-trace", until=lambda s: re.search(r"fixture\.rs:35 +1(?: |$)", s, re.M))
     snap("hit-stop")
     send("35G", "F9")
     wait(until=lambda s: "35 hits 1" not in s)
@@ -491,7 +497,8 @@ def test():
         start(" dc")
         if terminate == "S-F5":
             palette("Show Watch")
-            focus("watch", "if total == 40")
+            focus("watch")
+            wait(until=lambda s: re.search(r"fixture\.rs:19 +total == 40", s))
             wait(until=lambda s: re.search(r"^ +total +40 ", s, re.M))
             snap("restart")
         send(" do")

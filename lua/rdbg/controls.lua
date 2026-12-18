@@ -35,7 +35,7 @@ local view_priorities = {
     ["row.collapse"] = 14,
     ["row.open"] = 15,
   },
-  memory = { ["memory.previous"] = 10, ["memory.next"] = 11 },
+  memory = { ["memory.goto"] = 9, ["memory.format"] = 10, ["memory.previous"] = 11, ["memory.next"] = 12 },
   stack = { ["row.open"] = 10, return_to_pc = 11 },
   threads = { ["row.open"] = 10, return_to_pc = 11 },
   breakpoints = {
@@ -1003,6 +1003,10 @@ function Controls:click(target)
     return false, "Native selection"
   end
 
+  -- Breakpoints rows carry the byte range of their enabled checkbox.
+  if view == "breakpoints" and row.checkbox_col and col and col >= row.checkbox_col and col < row.checkbox_end then
+    return self.actions:dispatch("breakpoint.enable", resolved)
+  end
   if view == "stack" or view == "threads" or view == "breakpoints" then
     return self.actions:dispatch("row.open", resolved)
   end

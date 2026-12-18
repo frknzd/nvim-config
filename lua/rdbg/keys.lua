@@ -90,7 +90,12 @@ local local_keys = {
   },
   locals = vim.list_extend(vim.deepcopy(tree), { { "B", "breakpoint.data" } }),
   registers = tree,
-  memory = { { "[m", "memory.previous" }, { "]m", "memory.next" } },
+  memory = {
+    { "[m", "memory.previous" },
+    { "]m", "memory.next" },
+    { "a", "memory.goto" },
+    { "f", "memory.format" },
+  },
   watch = vim.list_extend(vim.deepcopy(tree), {
     { "B", "breakpoint.data" },
     { "i", "watch.add" },
@@ -142,6 +147,8 @@ vim.list_extend(M.ids, {
   "memory.inspect",
   "memory.previous",
   "memory.next",
+  "memory.goto",
+  "memory.format",
   "watch.add",
   "watch.edit",
   "watch.delete",
@@ -610,8 +617,52 @@ function Keys:register()
       return t.panel:can_inspect_memory(t.row)
     end,
     run = function(ctx, t)
-      panel("memory"):inspect(ctx, t.row.data.memoryReference)
+      -- Remembered and re-evaluated on every stop, like a Watch.
+      local data, name = t.row.data, t.row.node and t.row.node.name
+      local expr = data.expression or (t.view == "registers" and name and "$" .. name:gsub("^%$", "") or name)
+      panel("memory"):inspect(ctx, data.memoryReference, 0, expr)
       layout:show_view("memory")
+    end,
+  })
+  add({
+    id = "memory.goto",
+    label = "Go to memory address or expression",
+    hint = "address",
+    enabled = function(ctx)
+      if not panel("memory") then
+        return false, "Memory is unavailable"
+      end
+      return panel("memory"):supported(ctx)
+    end,
+    run = function(_, t)
+      local p = panel("memory")
+      local default = t and t.view == "memory" and p.expr or ""
+      vim.ui.input({ prompt = "Address or expression (0x…, &var, $sp): ", default = default }, function(text)
+        if text == nil or self.disposed then
+          return
+        end
+        local ok, reason = p:go(self.session:context(), text)
+        if not ok then
+          self.notify(reason, vim.log.levels.WARN)
+          return
+        end
+        layout:show_view("memory")
+      end)
+    end,
+  })
+  add({
+    id = "memory.format",
+    label = "Cycle memory display format",
+    hint = "format",
+    needs = "view",
+    enabled = function(_, t)
+      if t.view ~= "memory" or not t.panel or not t.panel.cycle_format then
+        return false, "Focus Memory first"
+      end
+      return true
+    end,
+    run = function(_, t)
+      return t.panel:cycle_format()
     end,
   })
   for _, page in ipairs({ { "previous", -1 }, { "next", 1 } }) do

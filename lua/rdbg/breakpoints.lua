@@ -306,7 +306,7 @@ end
 -- Watchpoint label for narrow rails: access and variable lead, the adapter's
 -- description (often an address) trails; <CR> shows everything unclipped.
 local NAME_CELLS = 24
-local function data_label(item, message)
+local function data_label(item)
   local name = item.name or item.description
   if vim.fn.strdisplaywidth(name) > NAME_CELLS then
     local cut = vim.fn.strcharpart(name, 0, NAME_CELLS - 1)
@@ -316,9 +316,6 @@ local function data_label(item, message)
     name = cut .. "…"
   end
   local parts = { access_label(item.accessType) .. " " .. name }
-  if message then
-    parts[#parts + 1] = message
-  end
   if item.description ~= (item.name or item.description) then
     parts[#parts + 1] = item.description
   end
@@ -625,6 +622,25 @@ function Panel:attach(win)
   end
 end
 
+-- VS Breakpoints window: enabled checkbox, state glyph, then aligned
+-- Location / Condition / Hit Count / Log columns (setting columns appear once
+-- any breakpoint uses them) and the adapter's rejection message, dimmed.
+local GLYPHS = { enabled = "●", pending = "◌", unverified = "", disabled = "○" }
+local COLUMNS = {
+  { key = "location", title = "Location" },
+  { key = "condition", title = "Condition" },
+  { key = "hitCondition", title = "Hit Count" },
+  { key = "logMessage", title = "Log" },
+}
+
+local function oneline(text)
+  return text and (tostring(text):gsub("[\r\n]", " ")) or ""
+end
+
+local function pad(text, width)
+  return text .. string.rep(" ", width - vim.fn.strdisplaywidth(text))
+end
+
 function Panel:render()
   local win = self.win
   if
@@ -638,64 +654,125 @@ function Panel:render()
   local view = api.nvim_win_call(win, vim.fn.winsaveview)
   local selected = self.rows[view.lnum]
   local list, run, data = rows(self)
-  local lines, groups = {}, {}
+  local cells, used = {}, { location = true }
   for i, row in ipairs(list) do
     local item = row.data
     local state, group = status(item, row.address and run or row.watchpoint and data or nil)
-    local rejected = state == "unverified" and item.state.message or ""
-    local label = row.address
-      or row.watchpoint and data_label(item, rejected ~= "" and rejected or nil)
-      or (vim.fn.fnamemodify(row.location.path, ":~:.") .. ":" .. item.line)
-    if row.watchpoint then
-      rejected = ""
-    end
-    local parts = {
-      "[" .. state .. "]",
-      label,
-      item.condition and "if " .. item.condition or "",
-      item.hitCondition and "hits " .. item.hitCondition or "",
-      item.logMessage and "log " .. item.logMessage or "",
-      rejected,
+    local cell = {
+      state = state,
+      group = group,
+      location = oneline(
+        row.address
+          or row.watchpoint and data_label(item)
+          or (vim.fn.fnamemodify(row.location.path, ":~:.") .. ":" .. item.line)
+      ),
+      path = not row.address and not row.watchpoint,
+      exact = row.address ~= nil, -- instruction addresses are never truncated
+      condition = oneline(item.condition),
+      hitCondition = oneline(item.hitCondition),
+      logMessage = oneline(item.logMessage),
+      message = state == "unverified" and oneline(item.state.message) or "",
     }
-    lines[i] = table
-      .concat(
-        vim.tbl_filter(function(v)
-          return v ~= ""
-        end, parts),
-        " "
-      )
-      :gsub("[\r\n]", " ")
-    groups[i] = group
-    if selected and selected.id == row.id then
-      view.lnum = i
+    for _, column in ipairs(COLUMNS) do
+      used[column.key] = used[column.key] or cell[column.key] ~= ""
+    end
+    cells[i] = cell
+  end
+  local shown, widths = {}, {}
+  for _, column in ipairs(COLUMNS) do
+    if used[column.key] then
+      shown[#shown + 1] = column
+      widths[column.key] = vim.fn.strdisplaywidth(column.title)
+      for _, cell in ipairs(cells) do
+        widths[column.key] = math.max(widths[column.key], vim.fn.strdisplaywidth(cell[column.key]))
+      end
     end
   end
+  -- Long locations (data breakpoint labels) must not push setting columns off
+  -- a narrow rail; truncate them, Enter still shows the full details.
+  if #shown > 1 then
+    local cap = math.max(16, math.floor((api.nvim_win_get_width(win) - 4) * 0.5))
+    for _, cell in ipairs(cells) do
+      if cell.exact then
+        cap = math.max(cap, vim.fn.strdisplaywidth(cell.location))
+      end
+    end
+    if widths.location > cap then
+      widths.location = cap
+      for _, cell in ipairs(cells) do
+        local text = cell.location
+        if vim.fn.strdisplaywidth(text) > cap then
+          -- Paths keep their file:line tail; labels keep their head.
+          local tail = cell.path
+          local n = vim.fn.strchars(text)
+          local keep = cap - 1
+          local cut
+          repeat
+            cut = tail and vim.fn.strcharpart(text, n - keep) or vim.fn.strcharpart(text, 0, keep)
+            keep = keep - 1
+          until vim.fn.strdisplaywidth(cut) <= cap - 1
+          cell.location = tail and ("…" .. cut) or (cut .. "…")
+        end
+      end
+    end
+  end
+  local function columns(get)
+    local parts = {}
+    for _, column in ipairs(shown) do
+      parts[#parts + 1] = pad(get(column), widths[column.key])
+    end
+    return (table.concat(parts, "  "):gsub("%s+$", ""))
+  end
+  local lines, marks, by_line = {}, {}, {}
+  if #list > 0 then
+    lines[1] = "    " .. columns(function(column)
+      return column.title
+    end)
+    marks[#marks + 1] = { line = 1, col = 0, end_col = #lines[1], group = "RdbgHeader" }
+  end
+  for i, row in ipairs(list) do
+    local cell = cells[i]
+    local box = cell.state == "disabled" and "☐" or "☑"
+    local glyph = GLYPHS[cell.state]
+    local line = box .. " " .. glyph .. " " .. columns(function(column)
+      return cell[column.key]
+    end)
+    local n = #lines + 1
+    marks[#marks + 1] = { line = n, col = #box + 1, end_col = #box + 1 + #glyph, group = cell.group }
+    if cell.message ~= "" then
+      line = line .. "  "
+      marks[#marks + 1] = { line = n, col = #line, end_col = #line + #cell.message, group = "RdbgDim" }
+      line = line .. cell.message
+    end
+    lines[n] = line
+    row.line, row.checkbox_col, row.checkbox_end = n, 0, #box
+    by_line[n] = row
+    if selected and selected.id == row.id then
+      view.lnum = n
+    end
+  end
+  local function error_line(text)
+    lines[#lines + 1] = oneline(text)
+    marks[#marks + 1] = { line = #lines, col = 0, end_col = #lines[#lines], group = "RdbgError" }
+  end
   if run and run.error then
-    lines[#lines + 1] = ("Instruction update failed: " .. run.error .. " (retry action)"):gsub("[\r\n]", " ")
-    groups[#lines] = "RdbgError"
+    error_line("Instruction update failed: " .. run.error .. " (retry action)")
   elseif run and run.pending and #run.items == 0 then
     table.insert(lines, "Clearing instruction breakpoints...")
   end
   if data and data.error then
-    lines[#lines + 1] = ("Data breakpoint update failed: " .. data.error .. " (retry action)"):gsub("[\r\n]", " ")
-    groups[#lines] = "RdbgError"
+    error_line("Data breakpoint update failed: " .. data.error .. " (retry action)")
   end
   if #lines == 0 then
     lines[1] = "No breakpoints (F9 to add)"
   end
-  self.rows = list
+  self.rows = by_line
   vim.bo[self.buf].modifiable = true
   api.nvim_buf_set_lines(self.buf, 0, -1, false, lines)
   vim.bo[self.buf].modifiable = false
   api.nvim_buf_clear_namespace(self.buf, self.ns, 0, -1)
-  for i, group in pairs(groups) do
-    api.nvim_buf_set_extmark(
-      self.buf,
-      self.ns,
-      i - 1,
-      0,
-      { hl_group = group, end_col = lines[i]:find("]", 1, true) or #lines[i] }
-    )
+  for _, m in ipairs(marks) do
+    api.nvim_buf_set_extmark(self.buf, self.ns, m.line - 1, m.col, { hl_group = m.group, end_col = m.end_col })
   end
   api.nvim_win_call(win, function()
     vim.fn.winrestview(view)

@@ -253,8 +253,18 @@ H.run(function()
   H.eq("adapter failed", ctx().reason)
   dap.set_session(nil)
   H.eq("error", ctx().phase)
-  local d = f:session()
+  -- js-debug focuses a startDebugging child with no cwd of its own.
+  local launch, child, d = f:session(), f:session(), f:session()
+  local root = assert(vim.uv.fs_realpath("tests"))
+  launch.config.cwd = root
+  dap.set_session(launch)
+  child.parent, child.config.cwd = launch, nil
+  dap.set_session(child)
+  H.eq(root, ctx().root, "child inherits launch root")
+  launch.config.cwd = nil -- the launch root is already fixed
+  d.parent = child
   dap.set_session(d)
+  H.eq(root, ctx().root, "nested target cannot override launch root")
   stack(stop(d), H.mix().stackTrace)
   off()
   off()

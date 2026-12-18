@@ -121,15 +121,21 @@ function Session:focus(s, restart, stop)
     self:publish("phase")
     return
   end
-  local cwd = (s.config or {}).cwd
-  if type(cwd) ~= "string" or cwd == "" then
-    cwd = vim.fn.getcwd()
+  local launch = s
+  while launch.parent do
+    launch = launch.parent
   end
-  self.roots[s] = self.roots[s] or vim.uv.fs_realpath(cwd) or vim.fs.abspath(cwd)
+  if not self.roots[launch] then
+    local cwd = (launch.config or {}).cwd
+    if type(cwd) ~= "string" or cwd == "" then
+      cwd = vim.fn.getcwd()
+    end
+    self.roots[launch] = vim.uv.fs_realpath(cwd) or vim.fs.abspath(cwd)
+  end
   self.state = {
     session = s,
     session_id = s.id,
-    root = self.roots[s],
+    root = self.roots[launch],
     generation = self.state.generation,
     phase = (restart or s.initialized) and "running" or "starting",
     stop_id = 0,

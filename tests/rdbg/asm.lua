@@ -249,6 +249,7 @@ H.run(function()
   local keys = H.load("rdbg.keys").new(opts)
   keys:attach(buf, "assembly")
   assert(not opts.actions:dispatch("assembly.next"))
+  assert(not opts.actions:dispatch("assembly.source.next"))
   api.nvim_set_current_win(win)
   local sync = H.load("rdbg.sync").new({
     session = session,
@@ -296,6 +297,36 @@ H.run(function()
   H.eq(17, #lines())
   H.eq({ 2, 3, 6, 7, 11, 17 }, panel:lines_for(file, 58))
   H.eq({ 11, 2 }, api.nvim_win_get_cursor(win))
+  local requests = #fake.log
+  local function jump(lhs, expected)
+    assert(vim.fn.maparg(lhs, "n", false, true).callback())
+    H.eq({ expected, 0 }, api.nvim_win_get_cursor(win), lhs)
+    api.nvim_exec_autocmds("CursorMoved", {})
+  end
+  local function boundary(id, key)
+    local cursor = api.nvim_win_get_cursor(win)
+    local ok, reason = opts.actions:dispatch(id)
+    assert(not ok and reason:find(key, 1, true), reason)
+    H.eq(cursor, api.nvim_win_get_cursor(win))
+  end
+  jump("[s", 9) -- main.rs:59
+  H.eq(1, #api.nvim_buf_get_extmarks(buf, sync.ns, 0, -1, {}))
+  jump("[s", 6) -- main.rs:58
+  H.eq(6, #api.nvim_buf_get_extmarks(buf, sync.ns, 0, -1, {}))
+  api.nvim_win_set_cursor(win, { 7, 0 }) -- inside the run
+  jump("[s", 2) -- same line across an unmapped instruction
+  boundary("assembly.source.prev", "[a")
+  jump("]s", 6)
+  api.nvim_win_set_cursor(win, { 8, 0 }) -- source header belongs to its run
+  jump("]s", 11)
+  jump("]s", 13) -- other.rs:58
+  jump("]s", 17) -- skip unmapped rows
+  boundary("assembly.source.next", "]a")
+  api.nvim_win_set_cursor(win, { 14, 0 })
+  jump("[s", 13)
+  H.eq(requests, #fake.log)
+  H.eq(7, panel:pc_line())
+  H.eq(6, panel:selected_line())
   local saved = lines()
   reply(page(false, "0x10000AAC8"), { instructions = {
     { address = "0x10000AACC", instruction = "invalid", presentationHint = "invalid" },

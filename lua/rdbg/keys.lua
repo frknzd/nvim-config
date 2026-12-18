@@ -83,7 +83,10 @@ local tree = {
   { "m", "memory.inspect" },
 }
 local local_keys = {
-  assembly = { { "[a", "assembly.prev" }, { "]a", "assembly.next" } },
+  assembly = {
+    { "[a", "assembly.prev" }, { "]a", "assembly.next" },
+    { "[s", "assembly.source.prev" }, { "]s", "assembly.source.next" },
+  },
   locals = vim.list_extend(vim.deepcopy(tree), { { "B", "breakpoint.data" } }),
   registers = tree,
   memory = { { "[m", "memory.previous" }, { "]m", "memory.next" } },
@@ -125,6 +128,8 @@ vim.list_extend(M.ids, {
   "frame.down",
   "assembly.prev",
   "assembly.next",
+  "assembly.source.prev",
+  "assembly.source.next",
   "evaluate",
   "repl.toggle",
   "output.input",
@@ -480,6 +485,25 @@ function Keys:register()
       end,
       run = function(ctx, t)
         return t.panel:page(ctx, direction)
+      end,
+    })
+  end
+  for _, pair in ipairs({ { "prev", -1 }, { "next", 1 } }) do
+    local name, direction = pair[1], pair[2]
+    add({
+      id = "assembly.source." .. name,
+      label = direction < 0 and "Jump to previous source run" or "Jump to next source run",
+      needs = "view",
+      enabled = function(ctx, t)
+        if t.view ~= "assembly" or not t.panel or not t.panel.source_run then
+          return false, "Focus Assembly to jump between source runs"
+        end
+        local line, reason = t.panel:source_run(ctx, t.line, direction)
+        return line ~= nil, reason
+      end,
+      run = function(ctx, t)
+        local line = t.panel:source_run(ctx, t.line, direction)
+        api.nvim_win_set_cursor(t.win, { line, 0 })
       end,
     })
   end

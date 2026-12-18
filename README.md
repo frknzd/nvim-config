@@ -142,7 +142,9 @@ value, `B` breakpoint.
 Assembly: rows are coloured by source line (splitasm style), each instruction has an `L<line>` label,
 `; file:line text` headers separate source runs, function headers mark function boundaries, and cursor/PC
 highlights go both ways (Source <-> Assembly). Missing optional DAP capabilities hide the view instead of showing a blank.
-`[a` / `]a` (paused Assembly only) load the adjoining instruction range before/after the current model; the browsed
+In paused Assembly, `[s` / `]s` jump to the first instruction of the previous / next mapped source run, skipping
+unmapped rows. Separate runs of the same source line count separately. At the edge of the loaded range, use
+`[a` / `]a` to load the adjoining instruction range before/after the current model; the browsed
 instruction, execution point and selected frame are kept.
 
 Exception stops: when the adapter reports one (stopped `text`/`description`, plus `exceptionInfo` if
@@ -202,6 +204,7 @@ Tool windows, normal mode (Source is never mapped):
 | `[m` / `]m` | Memory | previous / next 128-byte page |
 | `B` | Locals/Watch | data breakpoint (watchpoint) on the value |
 | `[a` / `]a` | Assembly | load earlier / later instructions |
+| `[s` / `]s` | Assembly | jump to previous / next mapped source run |
 | `i` / `e` / `d` | Watch | add / edit / delete watch |
 | `t` / `d` / `e` | Breakpoints | enable-disable / delete / edit condition, hit count, log message |
 | `i` | Output (log buffer only) | type into the program; terminals keep native `i` |

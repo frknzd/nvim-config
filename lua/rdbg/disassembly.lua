@@ -355,6 +355,27 @@ function Panel:can_page(ctx)
   return true
 end
 
+function Panel:source_run(ctx, line, direction)
+  local ok, reason = self:can_page(ctx)
+  if not ok then
+    return nil, reason
+  end
+  -- Each header starts one run, even when a file:line recurs after a gap.
+  -- Going backwards from an instruction, pass its own header first.
+  local row = self:row(line)
+  local skip = direction < 0 and row and row.address and row.location
+  for i = line + direction, direction < 0 and 1 or #self.model.rows, direction do
+    if self:row(i).data.kind == "source" then
+      if not skip then
+        return i + 1 -- first instruction, not the comment
+      end
+      skip = false
+    end
+  end
+  return nil, direction < 0 and "No earlier source run loaded; use [a to load instructions"
+    or "No later source run loaded; use ]a to load instructions"
+end
+
 -- Reject backwards/wrapped ranges without rounding 64-bit addresses. Opaque
 -- adapter references can only be checked for equality (already deduplicated).
 local function ordered(a, b)

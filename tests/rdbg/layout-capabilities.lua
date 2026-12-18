@@ -62,7 +62,7 @@ H.run(function()
   -- Unknown startup shows every view, including assembly and registers.
   layout:update(ctx, "session")
   H.eq({ "code", "asm", "inspector", "navigation", "console" }, layout:panes(), "startup panes")
-  H.eq({ "locals", "watch", "registers" }, layout:views("inspector"))
+  H.eq({ "locals", "watch", "registers", "memory" }, layout:views("inspector"))
   local code = layout:win("source")
   local code_width = api.nvim_win_get_width(code)
   api.nvim_win_set_cursor(code, { 40, 2 })
@@ -210,7 +210,7 @@ H.run(function()
 
   -- No capabilities (partial context) means unknown: every view stays.
   layout:update({ phase = "paused", session_id = 4, frame = { id = 1, scopes = {} } }, "data")
-  H.eq({ "locals", "watch", "registers" }, layout:views("inspector"), "partial context")
+  H.eq({ "locals", "watch", "registers", "memory" }, layout:views("inspector"), "partial context")
 
   layout:dispose()
   H.eq(lines, api.nvim_buf_get_lines(source, 0, -1, false))

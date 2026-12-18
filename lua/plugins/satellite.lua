@@ -21,6 +21,7 @@ return {
         "rdbg_locals",
         "rdbg_watch",
         "rdbg_registers",
+        "rdbg_memory",
         "rdbg_stack",
         "rdbg_threads",
         "rdbg_breakpoints",

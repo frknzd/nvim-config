@@ -298,7 +298,7 @@ H.run(function()
   same(again, snapshot(dap, user), "second setup changed nothing")
   assert(h:settle())
   local panels, layout, session, controller = h.panels, h.layout, h.session, h.controller
-  H.eq(10, vim.tbl_count(controller.panels))
+  H.eq(#require("rdbg.types").views, vim.tbl_count(controller.panels))
   assert(not layout:visible() and #api.nvim_list_wins() == #base.wins, "no windows before launch")
   H.eq("WinBar", api.nvim_get_hl(0, { name = "RdbgTabActive" }).link)
   local au = api.nvim_create_autocmd("WinNew", {

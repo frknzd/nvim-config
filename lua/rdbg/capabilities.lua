@@ -20,12 +20,14 @@ function M.defaults(ctx, previous, overrides, scopes)
   local seen = { session = ctx.session, session_id = ctx.session_id }
   if previous and previous.session_id == ctx.session_id and (not ctx.session or previous.session == ctx.session) then
     seen.assembly, seen.registers = previous.assembly, previous.registers
+    seen.memory = previous.memory
   end
 
   -- Missing optional DAP flags mean unsupported only after initialization.
   -- Source-less frames still need assembly. Keep final snapshots unchanged.
   if ctx.phase == "running" or ctx.phase == "paused" then
     seen.assembly = ctx.capabilities.supportsDisassembleRequest == true
+    seen.memory = ctx.capabilities.supportsReadMemoryRequest == true
   end
   if ctx.phase == "paused" and ctx.frame then
     scopes = ctx.frame.scopes or scopes
@@ -37,7 +39,7 @@ function M.defaults(ctx, previous, overrides, scopes)
   local available = {}
   for _, view in ipairs(views) do
     local enabled = seen[view]
-    if (view == "assembly" or view == "registers") and overrides and overrides[view] ~= nil then
+    if (view == "assembly" or view == "registers" or view == "memory") and overrides and overrides[view] ~= nil then
       enabled = overrides[view]
     end
     if enabled ~= false then

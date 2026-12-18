@@ -1,5 +1,5 @@
 -- Shared vocabulary only. Requiring this module must not load dap or install hooks.
----@alias RdbgView 'source'|'assembly'|'locals'|'watch'|'registers'|'stack'|'threads'|'breakpoints'|'output'|'repl'
+---@alias RdbgView 'source'|'assembly'|'locals'|'watch'|'registers'|'memory'|'stack'|'threads'|'breakpoints'|'output'|'repl'
 ---@alias RdbgPhase 'idle'|'starting'|'running'|'paused'|'exited'|'disconnected'|'error'
 ---@alias RdbgChange 'session'|'phase'|'stop'|'selection'|'data'
 
@@ -65,5 +65,5 @@
 ---@field run fun(ctx:RdbgContext, target:RdbgTarget)
 
 return {
-  views = { "source", "assembly", "locals", "watch", "registers", "stack", "threads", "breakpoints", "output", "repl" },
+  views = { "source", "assembly", "locals", "watch", "registers", "memory", "stack", "threads", "breakpoints", "output", "repl" },
 }

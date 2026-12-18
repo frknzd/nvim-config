@@ -174,6 +174,7 @@ local function build(h, opts)
   make("locals", "variables", { provider = provider })
   make("registers", "variables", { provider = provider })
   make("watch", "watches", { provider = provider })
+  make("memory", "memory")
   make("stack", "stack")
   make("threads", "stack")
   make("breakpoints", "breakpoints", {

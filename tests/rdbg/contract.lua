@@ -3,7 +3,7 @@ local origin = vim.api.nvim_get_current_win()
 local tool
 H.run(function()
   local types = H.load("rdbg.types")
-  H.eq(10, #types.views)
+  H.eq(11, #types.views)
   H.eq(nil, package.loaded.dap)
   vim.cmd("tabnew")
   tool = vim.api.nvim_get_current_win()

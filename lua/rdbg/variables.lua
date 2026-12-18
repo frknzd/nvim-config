@@ -42,6 +42,7 @@ function Panel.node(name, value, parent)
     expandable = (value.variablesReference or 0) > 0,
     data = {
       ref = value.variablesReference,
+      memoryReference = value.memoryReference,
       parent = parent,
       expression = not parent and name or value.evaluateName,
       readonly = vim.tbl_contains(hint.attributes or {}, "readOnly"),
@@ -308,6 +309,17 @@ local function write_target(self, row)
     return "setExpression", { expression = data.expression, frameId = ctx.frame.id }
   end
   return nil, data.parent and "Adapter cannot edit this value" or "Editing a watch root requires setExpression support"
+end
+
+function Panel:can_inspect_memory(row)
+  if not current(self) or not row or self:row(row.line) ~= row then
+    return false, "Select a current value"
+  end
+  local ref = row.data and row.data.memoryReference
+  if type(ref) ~= "string" or not ref:find("%S") then
+    return false, "Value has no memory reference"
+  end
+  return true
 end
 
 function Panel:can_set(row)

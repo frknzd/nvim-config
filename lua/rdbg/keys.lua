@@ -80,11 +80,13 @@ local tree = {
   { "l", "row.expand" },
   { "h", "row.collapse" },
   { "s", "row.set" },
+  { "m", "memory.inspect" },
 }
 local local_keys = {
   assembly = { { "[a", "assembly.prev" }, { "]a", "assembly.next" } },
   locals = vim.list_extend(vim.deepcopy(tree), { { "B", "breakpoint.data" } }),
   registers = tree,
+  memory = { { "[m", "memory.previous" }, { "]m", "memory.next" } },
   watch = vim.list_extend(vim.deepcopy(tree), {
     { "B", "breakpoint.data" },
     { "i", "watch.add" },
@@ -130,6 +132,9 @@ vim.list_extend(M.ids, {
   "row.expand",
   "row.collapse",
   "row.set",
+  "memory.inspect",
+  "memory.previous",
+  "memory.next",
   "watch.add",
   "watch.edit",
   "watch.delete",
@@ -145,6 +150,7 @@ local labels = {
   locals = "Locals",
   watch = "Watch",
   registers = "Registers",
+  memory = "Memory",
   stack = "Call Stack",
   threads = "Threads",
   breakpoints = "Breakpoints",
@@ -561,6 +567,44 @@ function Keys:register()
     end
     return true
   end)
+  add({
+    id = "memory.inspect",
+    label = "Inspect memory",
+    hint = "memory",
+    needs = "row",
+    enabled = function(ctx, t)
+      if not panel("memory") or not t.panel or not t.panel.can_inspect_memory then
+        return false, "Select a variable or register"
+      end
+      local ok, reason = panel("memory"):supported(ctx)
+      if not ok then
+        return false, reason
+      end
+      return t.panel:can_inspect_memory(t.row)
+    end,
+    run = function(ctx, t)
+      panel("memory"):inspect(ctx, t.row.data.memoryReference)
+      layout:show_view("memory")
+    end,
+  })
+  for _, page in ipairs({ { "previous", -1 }, { "next", 1 } }) do
+    local name, delta = page[1], page[2]
+    add({
+      id = "memory." .. name,
+      label = "Read " .. name .. " memory page",
+      hint = name,
+      needs = "view",
+      enabled = function(ctx, t)
+        if t.view ~= "memory" or not t.panel then
+          return false, "Focus Memory first"
+        end
+        return t.panel:can_page(ctx, delta)
+      end,
+      run = function(ctx, t)
+        t.panel:page(ctx, delta)
+      end,
+    })
+  end
   add({
     id = "watch.add",
     label = "Add watch",

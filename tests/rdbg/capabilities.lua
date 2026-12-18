@@ -13,7 +13,11 @@ H.run(function()
   local function check(assembly, registers, label, overrides, scopes)
     local actual
     actual, seen = policy.defaults(ctx, seen, overrides, scopes)
-    local expected = { assembly = assembly, registers = registers }
+    local expected = {
+      assembly = assembly,
+      registers = registers,
+      memory = ctx.phase == "starting" or ctx.capabilities.supportsReadMemoryRequest == true,
+    }
     H.eq(
       vim.tbl_filter(function(view)
         return expected[view] ~= false
@@ -56,6 +60,7 @@ H.run(function()
   H.eq(nil, seen.registers)
   ctx.phase, ctx.capabilities = "paused", { supportsDisassembleRequest = true }
   ctx.frame = { id = 1, instructionPointerReference = "0x101", scopes = { { name = "REGISTERS" } } }
+  ctx.capabilities.supportsReadMemoryRequest = true
   check(true, true, "no source and name-only scope")
   H.eq(true, seen.registers)
   ctx.frame = { id = 2 }

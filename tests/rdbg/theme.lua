@@ -43,7 +43,7 @@ H.run(function()
   local excluded = H.load("plugins.satellite")[1].opts.excluded_filetypes
   for _, ft in ipairs({
     "dap-disassembly", "dap-repl",
-    "rdbg_locals", "rdbg_watch", "rdbg_registers", "rdbg_stack", "rdbg_threads", "rdbg_breakpoints", "rdbg_output",
+    "rdbg_locals", "rdbg_watch", "rdbg_registers", "rdbg_memory", "rdbg_stack", "rdbg_threads", "rdbg_breakpoints", "rdbg_output",
   }) do
     assert(vim.tbl_contains(excluded, ft), ft)
   end

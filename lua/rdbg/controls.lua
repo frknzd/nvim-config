@@ -7,6 +7,7 @@ local labels = {
   locals = "Locals",
   watch = "Watch",
   registers = "Registers",
+  memory = "Memory",
   stack = "Stack",
   threads = "Threads",
   breakpoints = "Breakpoints",
@@ -34,6 +35,7 @@ local view_priorities = {
     ["row.collapse"] = 14,
     ["row.open"] = 15,
   },
+  memory = { ["memory.previous"] = 10, ["memory.next"] = 11 },
   stack = { ["row.open"] = 10, return_to_pc = 11 },
   threads = { ["row.open"] = 10, return_to_pc = 11 },
   breakpoints = {
@@ -59,6 +61,7 @@ local view_priorities = {
 
 local global_priorities = {
   pause = 9, -- Keep the interrupt shortcut visible even in narrow running panes.
+  ["memory.inspect"] = 16,
   palette = 30,
   help = 31,
   continue = 50,

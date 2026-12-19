@@ -26,6 +26,8 @@ lua/groove/, colors/, lua/lualine/themes/ -> Groove colorscheme
 lua/linestrip/            -> line-length strip (+ satellite handler)
 lua/neon/                 -> per-character typing afterglow (no theme changes)
 lua/diagbox/              -> inline diagnostic boxes (vim.diagnostic handler)
+lua/mcursor/              -> keymaps for native multicursor (:h mcursor)
+lua/termcursors/          -> native multicursors as real kitty cursors inside tmux
 after/queries/            -> treesitter query extensions
 tests/*.lua               -> headless regression tests (see below)
 ```
@@ -61,6 +63,7 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | Inline diagnostic boxes | `diagnostics.lua`, `lua/diagbox/` | Replaces native virtual text. The cursor line shows every diagnostic as a stacked rectangular box (solid icon cell + tinted message, source/code muted) to the right of the code, never covering it; falls back to below the line when it doesn't fit. Other lines show a small icon chip (with a count). Hidden in insert mode. Float is bordered with source and code; line numbers are severity-coloured. Toggle `<leader>uv`. |
 | Scrollbar with markers | `satellite.lua` | IntelliJ-style bar showing git changes, diagnostics, search hits, marks, and lines over 100 chars (orange). Toggle `<leader>uM`. |
 | Line-length strip | `lua/linestrip/`, `linestrip.lua` | Column 101 shades from faint grey to amber as nearby lines approach 100 chars (smoothed over ±4 lines). Lines past the limit are left untouched (they get an orange scrollbar mark instead). Purely visual. Colours: `strip_*` in `lua/groove/palette.lua`. Toggle `<leader>u\|`. |
+| Multicursor | `lua/mcursor/`, `lua/termcursors/`, `multicursor.lua` | Neovim's native multicursor: `<C-q>` drops/removes a cursor (Visual: one per line), move freely, then edit; changes and typing happen at every cursor live. `<Esc>` clears them. `<leader>m` group: `j`/`k` cursor here and move, `n`/`N` cursor here and jump to next match, `s`/`S` skip, `A` all matches, `]`/`[` cycle, `v` restore, `f` follow motions, `+` number cursors, `x`/`c` remove/clear. In kitty the cursors are real terminal cursors (Neovim's TUI speaks kitty's multiple cursors protocol), shaped like the main cursor and drawn hollow by the outline shader (`MC_ACTIVE` in `~/.config/kitty/shaders/neon.pipeline` = palette `mc_active`). Inside tmux `termcursors` does the same through passthrough, shifted by the pane, and clears them when the pane is hidden or in copy-mode (needs `allow-passthrough all` and the SIGUSR1 hooks in `~/.tmux.conf`). Other terminals: white `MCursor` blocks. |
 | Diffview | `diffview.lua` | Git diff/history UI under `<leader>gv` (see below). |
 | Explorer: collapse single dirs | `snacks.lua` | In the file explorer, `l` on a folder expands chains like `src/main/java/com/foo` in one go. |
 | Fuzzy grep | `snacks.lua` | `<leader>sz` (root) / `<leader>sZ` (cwd): loads every non-blank line and fuzzy-filters it fzf-style, e.g. `fitpklist` → `fit_picker_list`. Like all pickers, it's smart-case: all-lowercase queries ignore case, any uppercase makes it case-sensitive. |
@@ -309,6 +312,8 @@ Most custom work lives here.
 | `config.lua` | clojure-lsp/tailwind root detection, Conjure init, Clojure lazy loading, theme isolation, snippets/JSON |
 | `groove.lua` | colorscheme roles and treesitter captures |
 | `linestrip.lua` | line-length strip |
+| `termcursors.lua` | multicursor cells, tmux passthrough/visibility, palette ↔ kitty shader colour |
+| `mcursor.lua` | multicursor keymaps and live edits at every cursor (async, quits by itself) |
 | `clojure-completion.lua` | completion filtering and namespace discovery |
 | `clojure-definition.lua` | per-module library versions and Java class targets for go-to-definition |
 | `structural-editing.lua` | paredit insert-mode behaviour |

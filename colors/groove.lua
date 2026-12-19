@@ -627,6 +627,12 @@ hl.FlashBackdrop = { fg = c.fg_dim }
 hl.FlashPrompt = link("NormalFloat")
 hl.FlashPromptIcon = { fg = c.focus }
 
+-- multicursor (:h mcursor): extra cursors look like the main cursor. In kitty they are real
+-- terminal cursors in this colour (drawn by Neovim's TUI, or lua/termcursors inside tmux), and the
+-- outline shader draws them hollow; elsewhere this is a plain white block.
+hl.MCursor = { fg = c.bg, bg = c.mc_active }
+hl.MCursorVisual = link("Visual")
+
 -- trouble
 hl.TroubleText = { fg = c.fg }
 hl.TroubleCount = { fg = c.fg_muted, bg = c.bg2 }

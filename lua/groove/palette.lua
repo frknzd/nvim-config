@@ -70,6 +70,10 @@ local p = {
   ["diag_warn_meta"] = "#b3913b",
   ["diag_info_meta"] = "#5b8196",
   ["diag_hint_meta"] = "#69a185",
+  -- Multicursors (:h mcursor): the extra cursors' colour. Kitty's outline shader matches this exact
+  -- fill (MC_ACTIVE in ~/.config/kitty/shaders/neon.pipeline, linear RGB) to draw them hollow like the
+  -- main cursor; tests/termcursors.lua checks the two stay in sync.
+  ["mc_active"] = "#ffffff",
 }
 p.ansi = {
   "#282828",

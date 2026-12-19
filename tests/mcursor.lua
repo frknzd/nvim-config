@@ -151,7 +151,7 @@ local steps = {
     keys = "Vjj<C-q>",
     check = function()
       check(#cursors() >= 2, "Visual <C-q> puts a cursor on each line: " .. show(cursors()))
-      check(mc.phase() == "place", "...and places")
+      check(mc.phase() == "place", "...and places: phase=" .. tostring(mc.phase()) .. " mode=" .. api.nvim_get_mode().mode .. " cursors=" .. show(cursors()))
     end,
   },
   {
@@ -171,6 +171,39 @@ local steps = {
         show(lines()) == show({ "baz x", "baz y", "bar", "foo z", "baz w" }),
         "ciw at the kept matches: " .. show(lines())
       )
+    end,
+  },
+  {
+    setup = function()
+      reset({ "foo();", "bar();", "baz();" })
+      api.nvim_win_set_cursor(0, { 1, 5 })
+    end,
+    keys = "<C-n>",
+    check = function()
+      check(show(cursors()) == show({ { 1, 3 } }), "<C-n> at $ on punctuation keeps '();': " .. show(cursors()))
+      check(show(api.nvim_win_get_cursor(0)) == show({ 2, 3 }), "...and moves to the next '();'")
+    end,
+  },
+  {
+    setup = function()
+      reset({ "foobar x", "foobaz y", "foobar z" })
+      vim.fn.setreg("/", "oba")
+      vim.v.hlsearch = 1
+      api.nvim_win_set_cursor(0, { 1, 3 })
+    end,
+    keys = "<C-n>",
+    check = function()
+      check(show(cursors()) == show({ { 1, 2 } }), "<C-n> on a /search match keeps it: " .. show(cursors()))
+      check(show(api.nvim_win_get_cursor(0)) == show({ 2, 2 }), "...and follows the search, not the word")
+    end,
+  },
+  {
+    setup = function()
+      reset({ "unique word", "other" })
+    end,
+    keys = "<C-n>",
+    check = function()
+      check(#cursors() == 0, "<C-n> without another match adds nothing: " .. show(cursors()))
     end,
   },
   {

@@ -1,27 +1,33 @@
--- termcursors: Neovim's native multicursors (:h mcursor) drawn as real kitty cursors, also in tmux.
+-- termcursors: Neovim's native multicursors (:h mcursor) drawn as real kitty cursors, directly in
+-- kitty and inside tmux, hidden under floating windows (completion menu, docs, pickers).
 --
--- It owns the MCursor highlight: a link to the current phase's group (lua/mcursor: MCursorPlace or
--- MCursorEdit). Outside tmux that is all: Neovim's TUI speaks kitty's multiple cursors protocol
--- (https://sw.kovidgoyal.net/kitty/multiple-cursors-protocol/) itself, with MCursor's colours and
--- the main cursor's shape. Inside tmux its support query goes unanswered (tmux does not know the
--- protocol), so the TUI falls back to painting MCursor highlights. Then, if the tmux client is
--- kitty >= 0.43, this module takes over:
+-- Neovim's TUI can draw them itself (kitty's multiple cursors protocol,
+-- https://sw.kovidgoyal.net/kitty/multiple-cursors-protocol/), but it ignores floats, so cursors
+-- below the line you type on show through the completion menu, and it cannot work through tmux. So
+-- this module switches the TUI to its fallback (MCursor highlights, which we blank) and draws them:
 --
---   * reads the cursors (extmarks in the "nvim.multicursor" namespace) of the current window after
---     every redraw, maps them to screen cells and shifts them by the pane's position;
---   * sends `CSI > 29;2:y:x q` (shape 29 = follow the main cursor) wrapped in tmux passthrough,
---     with the phase group's colours, and blanks MCursor so the TUI does not also paint blocks;
---   * clears its cells when the pane is hidden: tmux never clears extra cursors itself, and it drops
---     passthrough from panes in copy-mode, so then the clear goes straight to the client's tty.
+--   * after every redraw, reads the cursors (extmarks in "nvim.multicursor", or the Visual
+--     selection-end cursors) of every window, maps them to screen cells and drops cells covered by
+--     a float or the popup menu;
+--   * sends `CSI > 29;2:y:x q` (shape 29 = follow the main cursor's shape) with the colours of the
+--     current phase's highlight group (lua/mcursor: MCursorPlace or MCursorEdit);
+--   * in tmux: wraps the codes in passthrough, shifts them by the pane's position, and clears them
+--     when the pane is hidden. tmux never clears extra cursors itself and drops passthrough from
+--     panes in copy-mode, so then the clear goes straight to the client's tty. tmux hooks
+--     (~/.tmux.conf) send SIGUSR1 to every Neovim registered in the pane option @termcursors_pid
+--     when panes are covered, moved or revealed; focus and resize events do the same.
 --
--- tmux hooks (~/.tmux.conf) send SIGUSR1 to every Neovim registered in the pane option
--- @termcursors_pid when panes are covered, moved or revealed; focus and resize events do the same.
+-- It also owns the MCursor highlight: blank while we draw, else a link to the phase's group, so
+-- terminals without the protocol get coloured blocks from the TUI.
 local M = {}
 local api = vim.api
 
 M.ns = api.nvim_create_namespace("nvim.multicursor")
+-- Selection-end cursors, shown instead of the cursors during a Visual selection.
+M.visual_ns = api.nvim_create_namespace("nvim.multicursor.cursor")
 M.group = "MCursor"
 M.min_kitty = { 0, 43 }
+M.clear_all = "\27[>0;4 q"
 M.tmux_format = table.concat({
   "#{pane_top}",
   "#{pane_left}",
@@ -38,9 +44,10 @@ M.tmux_format = table.concat({
 }, "\t")
 
 local state = {
-  active = false, -- we draw the cursors (tmux + kitty)
-  tmux = nil, -- parsed pane state
+  active = false, -- we draw the cursors (the terminal supports the protocol)
+  tmux = nil, -- parsed pane state, nil outside tmux
   sent = {}, -- cells currently set in the terminal
+  last_seq = nil, -- direct: last sequence sent
   pending = false,
   send = nil, -- injectable writer for tests: send(seq, tty_or_nil)
   group = function() -- highlight group with the cursors' colours
@@ -87,7 +94,10 @@ function M.encode(old, new, colors)
     colors = colors or {}
     out[#out + 1] = colors.fg and ("\27[>30;2:" .. rgb(colors.fg) .. " q") or "\27[>30;0 q"
     out[#out + 1] = colors.bg and ("\27[>40;2:" .. rgb(colors.bg) .. " q") or "\27[>40;0 q"
-    out[#out + 1] = "\27[>29;" .. coords(new) .. " q"
+    -- Batches stay under kitty's 256 CSI parameters (a rectangle takes 5).
+    for i = 1, #new, 50 do
+      out[#out + 1] = "\27[>29;" .. coords(vim.list_slice(new, i, i + 49)) .. " q"
+    end
   end
   return table.concat(out)
 end
@@ -136,8 +146,22 @@ function M.kitty_supports(termtype)
   return major > M.min_kitty[1] or (major == M.min_kitty[1] and minor >= M.min_kitty[2])
 end
 
+--- Does a reply to `CSI > q` list shape 29 (follow the main cursor) and cursor colours?
+function M.reply_supports(seq)
+  local list = (seq or ""):match("^\27%[>([%d;]*) q$")
+  if not list then
+    return nil
+  end
+  local has = {}
+  for n in list:gmatch("%d+") do
+    has[n] = true
+  end
+  return has["29"] == true and has["40"] == true
+end
+
 -- ── Collecting cursor cells ─────────────────────────────────────────────────
 
+--- Predicate: is screen cell (row, col) covered by a float above `win`, or the popup menu?
 local function covered_by(win)
   local rects = {}
   local zindex = api.nvim_win_get_config(win).zindex or 0
@@ -171,7 +195,10 @@ end
 --- Screen cell { row, col, width } of buffer position (0-based row, byte col) in `win`, or nil.
 --- Positions past the end of the line (Insert-mode append) sit one cell after the last character.
 function M.screen_cell(win, row, col)
-  local line = api.nvim_buf_get_lines(api.nvim_win_get_buf(win), row, row + 1, false)[1] or ""
+  local line = api.nvim_buf_get_lines(api.nvim_win_get_buf(win), row, row + 1, false)[1]
+  if not line then
+    return nil -- stale mark (undo)
+  end
   if col < #line then
     local pos = vim.fn.screenpos(win, row + 1, col + 1)
     if pos.row == 0 then
@@ -194,19 +221,34 @@ function M.screen_cell(win, row, col)
   return { last.row, last.endcol + 1, 1 }
 end
 
---- Native multicursor cells of `win` in Neovim grid coordinates (1-based), sorted.
+--- Multicursor cells of `win` in Neovim grid coordinates (1-based), minus covered ones.
 function M.collect(win)
   win = win or api.nvim_get_current_win()
   local buf = api.nvim_win_get_buf(win)
+  local ns = #api.nvim_buf_get_extmarks(buf, M.visual_ns, 0, -1, { limit = 1 }) > 0 and M.visual_ns or M.ns
   local top, bot = vim.fn.line("w0", win), vim.fn.line("w$", win)
-  local marks = api.nvim_buf_get_extmarks(buf, M.ns, { top - 1, 0 }, { bot - 1, -1 }, {})
+  local marks = api.nvim_buf_get_extmarks(buf, ns, { top - 1, 0 }, { bot - 1, -1 }, {})
+  if #marks == 0 then
+    return {}
+  end
   local hidden = covered_by(win)
-  local cells, seen = {}, {}
+  local cells = {}
   for _, m in ipairs(marks) do
     local cell = M.screen_cell(win, m[2], m[3])
-    if cell then
+    if cell and not hidden(cell[1], cell[2]) then
+      cells[#cells + 1] = cell
+    end
+  end
+  return cells
+end
+
+--- Cells of every window in the tab page, deduplicated and sorted.
+function M.collect_all()
+  local cells, seen = {}, {}
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    for _, cell in ipairs(M.collect(win)) do
       local key = cell[1] .. ":" .. cell[2]
-      if not seen[key] and not hidden(cell[1], cell[2]) then
+      if not seen[key] then
         seen[key] = true
         cells[#cells + 1] = cell
       end
@@ -222,7 +264,7 @@ end
 
 local function apply_highlight()
   if state.active then
-    -- We draw the cursors through tmux; keep the TUI's fallback from painting blocks too.
+    -- We draw the cursors; keep the TUI's fallback from painting blocks too.
     api.nvim_set_hl(0, M.group, {})
   elseif state.group() ~= M.group then
     api.nvim_set_hl(0, M.group, { link = state.group() })
@@ -281,22 +323,36 @@ end
 function M.update(force)
   state.pending = false
   local cells = {}
-  if state.active and state.tmux and state.tmux.visible then
-    cells = M.collect()
-    for _, c in ipairs(cells) do
-      c[1], c[2] = c[1] + state.tmux.row, c[2] + state.tmux.col
+  if state.active and (not state.tmux or state.tmux.visible) then
+    cells = M.collect_all()
+    if state.tmux then
+      for _, c in ipairs(cells) do
+        c[1], c[2] = c[1] + state.tmux.row, c[2] + state.tmux.col
+      end
     end
   end
-  if not force and same(cells, state.sent) then
-    return
+  if not state.tmux then
+    -- Direct: Neovim owns the whole screen, so redraw everything from a clean slate (also covers
+    -- kitty dropping the cursors on a full clear or moving them on resize).
+    local seq = (#cells > 0 or #state.sent > 0) and (M.clear_all .. M.encode({}, cells, M.colors())) or ""
+    if seq ~= "" and (force or seq ~= state.last_seq) then
+      write(seq)
+      state.last_seq = seq
+    end
+  elseif force or not same(cells, state.sent) then
+    -- tmux: only touch our own cells, other panes may have cursors too.
+    write(M.encode(state.sent, cells, M.colors()))
   end
-  write(M.encode(state.sent, cells, M.colors()))
   state.sent = cells
 end
 
 function M.clear()
-  write(M.encode(state.sent, {}))
-  state.sent = {}
+  if state.tmux then
+    write(M.encode(state.sent, {}))
+  elseif #state.sent > 0 then
+    write(M.clear_all)
+  end
+  state.sent, state.last_seq = {}, nil
 end
 
 local function schedule_update()
@@ -321,6 +377,14 @@ local function set_active(active)
   schedule_update()
 end
 
+--- Re-apply MCursor after the phase changed (lua/mcursor), and resend the colours.
+function M.refresh_highlight()
+  apply_highlight()
+  if state.active then
+    schedule_update()
+  end
+end
+
 -- ── tmux ────────────────────────────────────────────────────────────────────
 
 local function tmux(args, on_done)
@@ -336,9 +400,12 @@ local function tmux(args, on_done)
   end
 end
 
---- Re-read the pane's position and visibility, then resend. A second resend follows shortly:
---- another (now hidden) Neovim may clear overlapping cells just after we draw.
+--- tmux: re-read the pane's position and visibility, then resend. A second resend follows
+--- shortly: another (now hidden) Neovim may clear overlapping cells just after we draw.
 function M.refresh()
+  if not state.tmux then
+    return M.update(true)
+  end
   if not vim.env.TMUX_PANE then
     return
   end
@@ -352,7 +419,7 @@ function M.refresh()
     if M.moved(prev, parsed) and #state.sent > 0 then
       -- kitty moves extra cursors when it reflows on resize, so clearing our old cells could miss
       -- them: clear the whole screen's extra cursors (other Neovims redraw theirs on the same signal).
-      write("\27[>0;4 q")
+      write(M.clear_all)
       state.sent = {}
     end
     local active = M.forced
@@ -370,29 +437,49 @@ function M.refresh()
   end)
 end
 
--- ── Setup ───────────────────────────────────────────────────────────────────
+-- ── Taking over from the TUI ────────────────────────────────────────────────
 
---- Re-apply MCursor after the phase changed (lua/mcursor), and resend colours in tmux.
-function M.refresh_highlight()
-  apply_highlight()
-  if state.active then
-    schedule_update()
+--- Turn off the TUI's own kitty cursors (they ignore floats) and learn from its detection whether
+--- the terminal supports the protocol. Uses Neovim's internal multicursor module; if that changes,
+--- we leave the TUI's drawing alone (cursors then show through floats, nothing worse).
+local function take_over_tui(on_support)
+  local ok, core = pcall(require, "vim._core.mcursor")
+  if not ok or type(core) ~= "table" or type(core.tty_cursors) ~= "function" then
+    return false
   end
+  if not core._termcursors then
+    local native = core.tty_cursors
+    pcall(native, false)
+    core.tty_cursors = function(enable)
+      on_support(enable)
+    end
+    core._termcursors = native
+  end
+  return true
 end
 
+-- ── Setup ───────────────────────────────────────────────────────────────────
+
 --- opts.group: function returning the highlight group with the cursors' colours;
---- opts.force: true/false overrides kitty detection (tests); opts.send: writer (tests).
+--- opts.force: true/false overrides terminal detection (tests); opts.send: writer (tests).
 function M.setup(opts)
   opts = opts or {}
   state.group = opts.group or state.group
+  state.send = opts.send
+  M.forced = opts.force
   local group = api.nvim_create_augroup("termcursors", { clear = true })
   api.nvim_create_autocmd("ColorScheme", { group = group, callback = apply_highlight })
-  apply_highlight()
-  if not vim.env.TMUX and not opts.send then
-    return -- the TUI handles kitty directly, and other terminals get MCursor highlights
+
+  local function supported(enable)
+    if M.forced ~= nil then
+      enable = M.forced
+    end
+    set_active(enable == true)
   end
-  M.forced = opts.force
-  state.send = opts.send
+  if not vim.env.TMUX and not take_over_tui(supported) then
+    apply_highlight()
+    return -- the TUI keeps drawing (or highlights cells on other terminals)
+  end
 
   api.nvim_set_decoration_provider(api.nvim_create_namespace("termcursors"), {
     on_end = function()
@@ -401,28 +488,58 @@ function M.setup(opts)
       end
     end,
   })
-
   api.nvim_create_autocmd({ "VimLeavePre", "VimSuspend" }, { group = group, callback = M.clear })
   api.nvim_create_autocmd({ "VimResume", "VimResized", "FocusGained", "FocusLost" }, {
     group = group,
     callback = M.refresh,
   })
-  api.nvim_create_autocmd("Signal", { group = group, pattern = "SIGUSR1", callback = M.refresh })
 
-  if vim.env.TMUX_PANE and not opts.send then
-    tmux({ "set-option", "-p", "-t", vim.env.TMUX_PANE, "@termcursors_pid", tostring(vim.fn.getpid()) })
-    api.nvim_create_autocmd("VimLeavePre", {
+  if vim.env.TMUX then
+    state.tmux = state.tmux or { row = 0, col = 0, visible = false, in_mode = false, termtype = "", client_tty = "" }
+    api.nvim_create_autocmd("Signal", { group = group, pattern = "SIGUSR1", callback = M.refresh })
+    if vim.env.TMUX_PANE and not opts.send then
+      tmux({ "set-option", "-p", "-t", vim.env.TMUX_PANE, "@termcursors_pid", tostring(vim.fn.getpid()) })
+      api.nvim_create_autocmd("VimLeavePre", {
+        group = group,
+        callback = function()
+          vim.fn.system({ "tmux", "set-option", "-pu", "-t", vim.env.TMUX_PANE, "@termcursors_pid" })
+        end,
+      })
+    end
+  elseif M.forced == nil and not opts.send then
+    -- Direct: the TUI may have answered its query before we took over, so ask again. A query sent
+    -- while the TUI is still starting can be lost: repeat a few times until answered.
+    local answered = false
+    api.nvim_create_autocmd("TermResponse", {
       group = group,
-      callback = function()
-        vim.fn.system({ "tmux", "set-option", "-pu", "-t", vim.env.TMUX_PANE, "@termcursors_pid" })
+      callback = function(ev)
+        local reply = M.reply_supports(ev.data and ev.data.sequence)
+        if reply ~= nil then
+          answered = true
+          supported(reply)
+          return true
+        end
       end,
     })
+    local function ask(tries)
+      if answered or tries == 0 then
+        return
+      end
+      pcall(api.nvim_ui_send, "\27[> q")
+      vim.defer_fn(function()
+        ask(tries - 1)
+      end, 500)
+    end
+    ask(4)
   end
-  state.tmux = state.tmux or { row = 0, col = 0, visible = false, in_mode = false, termtype = "", client_tty = "" }
+
   if M.forced ~= nil then
     set_active(M.forced)
   end
-  M.refresh()
+  apply_highlight()
+  if state.tmux then
+    M.refresh()
+  end
 end
 
 function M.status()

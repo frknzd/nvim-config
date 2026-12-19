@@ -37,7 +37,11 @@ local function changed()
   require("termcursors").refresh_highlight()
 end
 
+-- Set by the native placing commands until their action has finished (see CmdAtom below).
+local pending_place = false
+
 local function set_phase(phase)
+  pending_place = false
   vim.bo.follow = phase == "edit"
   changed()
 end
@@ -57,14 +61,63 @@ function M.clear()
   changed()
 end
 
-local function search(pattern, flags)
-  vim.fn.setreg("/", pattern)
-  vim.o.hlsearch = true
-  vim.fn.search(pattern, flags or "w")
+--- Start column (0-based) of a match of `pattern` covering the cursor, or nil.
+local function match_at_cursor(pattern)
+  local col = api.nvim_win_get_cursor(0)[2]
+  local line = api.nvim_get_current_line()
+  local from = 0
+  while from <= #line do
+    local ok, m = pcall(vim.fn.matchstrpos, line, pattern, from)
+    if not ok or m[2] == -1 or m[2] > col then
+      return nil
+    end
+    if col < m[3] or (m[2] == m[3] and col == m[2]) then
+      return m[2]
+    end
+    from = math.max(m[3], m[2] + 1)
+  end
 end
 
---- <C-n>: keep the main cursor's match as a cursor and move to the next match of the word
---- (Normal) or of the selected text (Visual). Like Ctrl-D in VS Code; hlsearch previews the rest.
+--- The pattern <C-n> follows from the cursor: the highlighted search when the cursor is on one of
+--- its matches, else the word under the cursor (keywords whole-word, anything else literally).
+local function pattern_at_cursor()
+  local search = vim.fn.getreg("/")
+  if vim.v.hlsearch == 1 and search ~= "" then
+    local start = match_at_cursor(search)
+    if start then
+      return search, start
+    end
+  end
+  local word = vim.fn.expand("<cword>")
+  if word == "" then
+    return nil
+  end
+  local escaped = vim.fn.escape(word, "\\")
+  local pattern = vim.fn.match(word, "^\\k\\+$") == 0 and ("\\V\\<" .. escaped .. "\\>") or ("\\V" .. escaped)
+  return pattern, match_at_cursor(pattern)
+end
+
+--- Keep a cursor at the main cursor's match (`start` col) and move to the next match of `pattern`.
+local function keep_and_next(pattern, start)
+  local row = api.nvim_win_get_cursor(0)[1]
+  if start then
+    api.nvim_win_set_cursor(0, { row, start })
+  end
+  local here = api.nvim_win_get_cursor(0)
+  local ok, target = pcall(vim.fn.searchpos, pattern, "nw")
+  if not ok or target[1] == 0 or (target[1] == here[1] and target[2] - 1 == here[2]) then
+    vim.notify("Multicursor: no other match", vim.log.levels.INFO)
+    return
+  end
+  M.place()
+  vim.fn.setreg("/", pattern)
+  vim.v.hlsearch = 1
+  api.nvim_win_set_cursor(0, { target[1], target[2] - 1 })
+end
+
+--- <C-n>: keep the main cursor's match as a cursor and move to the next match: of the selected text
+--- (Visual), of the highlighted search when on one of its matches, else of the word under the
+--- cursor. Like Ctrl-D in VS Code; hlsearch previews the rest.
 function M.next_match()
   local mode = api.nvim_get_mode().mode
   if mode == "v" or mode == "V" or mode == "\22" then
@@ -72,37 +125,33 @@ function M.next_match()
     api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
     local start = vim.fn.getpos("'<")
     api.nvim_win_set_cursor(0, { start[2], start[3] - 1 })
-    M.place()
-    search("\\V" .. vim.fn.escape(text, "\\"):gsub("\n", "\\n"))
+    local literal = vim.fn.escape(text, "\\"):gsub("\n", "\\n")
+    keep_and_next("\\V" .. literal)
     return
   end
-  local word = vim.fn.expand("<cword>")
-  if word == "" then
-    return
+  local pattern, start = pattern_at_cursor()
+  if pattern then
+    keep_and_next(pattern, start)
   end
-  local pattern = "\\V\\<" .. vim.fn.escape(word, "\\") .. "\\>"
-  if vim.fn.getreg("/") ~= pattern or not M.active() then
-    -- First <C-n>: start on the word itself.
-    vim.fn.search(pattern, "bcW", vim.fn.line("."))
-  end
-  M.place()
-  search(pattern)
 end
 
 --- <C-x>: skip the main cursor's match, move to the next one without leaving a cursor.
 function M.skip_match()
   local pattern = vim.fn.getreg("/")
   if pattern ~= "" then
-    vim.fn.search(pattern, "w")
+    pcall(vim.fn.search, pattern, "w")
   end
 end
 
 function M._placed()
   set_phase("place")
+  pending_place = true
 end
 
---- Native keys, then Place: Q disables 'follow' but v_Q, zq and gQ may enable it. <Cmd> runs right
---- after the keys, in order with whatever is typed next (a vim.schedule could run after it).
+--- Native keys, then Place. Q disables 'follow', but v_Q, zq and gQ enable it, and may do so after
+--- the keys ran, so Place is set twice: right after the keys (<Cmd>, in order with what is typed
+--- next) and again when the action has finished (CmdAtom), unless the phase was changed on purpose
+--- in between (<Esc>, Insert mode, <leader>mf).
 local function placing(keys)
   return function()
     return keys .. "<Cmd>lua require('mcursor')._placed()<CR>"
@@ -163,7 +212,10 @@ function M.setup()
   api.nvim_create_autocmd("CmdAtom", {
     group = group,
     callback = function(ev)
-      if ev.data and ev.data.changed and M.phase() == "place" then
+      if pending_place then
+        pending_place = false
+        vim.bo.follow = false
+      elseif ev.data and ev.data.changed and M.phase() == "place" then
         vim.bo.follow = true
       end
       changed()

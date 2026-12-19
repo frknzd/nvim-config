@@ -132,6 +132,57 @@ local ok, err = xpcall(function()
   vim.cmd("colorscheme groove")
   assert(mcursor_bg() == hex(c.mc_active), "Kept across colorscheme reloads")
 
+  -- ── Taking over from the TUI (direct kitty) ────────────────────────────────
+  local core = require("vim._core.mcursor")
+  assert(core._termcursors, "The TUI's kitty cursors are switched off and its detection hooked")
+  tc.setup({ send = capture, group = phase_group })
+  tc._state.tmux = nil
+  core.tty_cursors(true) -- what the TUI's detection calls when kitty answers
+  assert(tc.status().active, "The TUI's detection activates us")
+  assert(vim.tbl_isempty(api.nvim_get_hl(0, { name = "MCursor" })), "...and the TUI's fallback blocks are blank")
+
+  -- Direct: every update redraws all cursors from a clean slate, in the phase's colours.
+  reset({ "abc", "abc", "abc" })
+  drop({ { 1, 0 }, { 3, 0 } }, { 2, 2 })
+  group = "MCursorEdit"
+  sent = {}
+  tc.update(true)
+  assert(sent[1] == tc.clear_all .. "\27[>30;2:40:40:40 q\27[>40;2:255:255:255 q\27[>29;2:1:1;2:3:1 q", "Direct: " .. show(sent))
+  sent = {}
+  tc.update()
+  assert(#sent == 0, "Unchanged: nothing sent")
+  tc.update(true)
+  assert(#sent == 1, "Forced (after a redraw): resent")
+
+  -- Cursors under a float (completion menu, docs) are left out; it closes, they come back.
+  local menu = api.nvim_open_win(api.nvim_create_buf(false, true), false, {
+    relative = "editor", row = 2, col = 0, width = 10, height = 2, border = "rounded",
+  })
+  vim.cmd("redraw")
+  sent = {}
+  tc.update(true)
+  assert(sent[1]:find("29;2:1:1 q", 1, true) and not sent[1]:find("2:3:1"), "Hidden under the menu: " .. show(sent))
+  api.nvim_win_close(menu, true)
+  vim.cmd("redraw")
+  sent = {}
+  tc.update(true)
+  assert(sent[1]:find("29;2:1:1;2:3:1 q", 1, true), "Back once it closes: " .. show(sent))
+
+  -- Every window showing the buffer, like the TUI.
+  vim.cmd("vsplit")
+  vim.cmd("redraw")
+  assert(#tc.collect_all() == 4, "Two windows, two cursors each: " .. show(tc.collect_all()))
+  vim.cmd("only")
+
+  -- Visual mode shows the selection-end cursors instead.
+  api.nvim_buf_set_extmark(0, tc.visual_ns, 0, 2, {})
+  assert(show(tc.collect()) == show({ { 1, 3, 1 } }), "Visual cursors: " .. show(tc.collect()))
+  api.nvim_buf_clear_namespace(0, tc.visual_ns, 0, -1)
+
+  sent = {}
+  tc.clear()
+  assert(sent[1] == tc.clear_all, "Direct clear: " .. show(sent))
+
   -- ── Sending (tmux + kitty) ────────────────────────────────────────────────
   tc.setup({ force = true, send = capture, group = phase_group })
   assert(vim.tbl_isempty(api.nvim_get_hl(0, { name = "MCursor" })), "Active: the TUI must not paint blocks too")

@@ -21,9 +21,10 @@ hl.Normal = { fg = c.fg, bg = c.bg }
 hl.NormalNC = link("Normal")
 hl.NormalFloat = { fg = c.fg, bg = c.bg1 }
 hl.FloatBorder = { fg = c.bg3, bg = c.bg1 }
--- Titles replace half-cell caps, so their full cells belong to the outer background.
-hl.FloatTitle = { fg = c.focus, bg = c.bg }
-hl.FloatFooter = { fg = c.fg_dim, bg = c.bg }
+-- Titles and footers replace half-cell caps; their full cells use the popup
+-- surface so the label reads as part of the popup.
+hl.FloatTitle = { fg = c.focus, bg = c.bg1 }
+hl.FloatFooter = { fg = c.fg_dim, bg = c.bg1 }
 hl.WinSeparator = { fg = c.bg3 }
 hl.VertSplit = link("WinSeparator")
 -- Snacks splits (e.g. the explorer sidebar) sit on the editor background like any split.
@@ -523,7 +524,7 @@ local levels = { Error = c.error, Warn = c.type, Info = c.info, Debug = c.fg_dim
 for level, colour in pairs(levels) do
   hl["SnacksNotifier" .. level] = link("NormalFloat")
   hl["SnacksNotifierBorder" .. level] = link("FloatBorder")
-  hl["SnacksNotifierTitle" .. level] = { fg = colour, bg = c.bg }
+  hl["SnacksNotifierTitle" .. level] = { fg = colour, bg = c.bg1 }
   hl["SnacksNotifierIcon" .. level] = { fg = colour, bg = c.bg1 }
   hl["SnacksNotifierFooter" .. level] = link("FloatFooter")
   local up = level:upper()

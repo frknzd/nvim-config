@@ -46,6 +46,8 @@ local function hex(color)
   return tonumber(color:sub(2), 16)
 end
 
+local completion
+
 -- Each step: { setup = fn?, keys = "...", check = fn }.
 local steps = {
   {
@@ -219,6 +221,25 @@ local steps = {
   },
   {
     setup = function()
+      reset({ "x-ab-1", "y-ab-2", "ab" })
+      api.nvim_win_set_cursor(0, { 1, 2 })
+    end,
+    keys = "vl<C-n>iZ<Esc>",
+    check = function()
+      check(show(lines()) == show({ "x-Zab-1", "y-Zab-2", "ab" }), "Visual match then immediate insert: " .. show(lines()))
+    end,
+  },
+  {
+    setup = function()
+      reset({ "  foo", "  foo" })
+    end,
+    keys = "<C-n>",
+    check = function()
+      check(#cursors() == 0, "No match on indentation: " .. show(cursors()))
+    end,
+  },
+  {
+    setup = function()
       reset({ "foo x", "foo y", "bar", "foo z" })
       vim.fn.setreg("/", "foo")
     end,
@@ -226,6 +247,29 @@ local steps = {
     check = function()
       check(#cursors() >= 2, "<leader>m/: cursors on every search match: " .. show(cursors()))
       check(mc.phase() == "place", "...placing")
+    end,
+  },
+  {
+    setup = function()
+      reset({ "", "", "zebraOne zebraTwo" })
+    end,
+    keys = "<C-q>jizebr",
+    check = function()
+      check(require("blink.cmp").is_visible(), "Buffer completions visible")
+    end,
+  },
+  {
+    keys = "<C-n>",
+    check = function()
+      completion = require("blink.cmp").get_selected_item().label
+      check(completion == "zebraOne" or completion == "zebraTwo", "Selected buffer completion: " .. completion)
+      check(lines()[1] == "zebr" and lines()[2] == "zebr", "No preview while selecting: " .. show(lines()))
+    end,
+  },
+  {
+    keys = "<C-y>",
+    check = function()
+      check(lines()[1] == completion and lines()[2] == completion, "Accepted exactly once: " .. show(lines()))
     end,
   },
 }

@@ -94,7 +94,11 @@ local function pattern_at_cursor()
   end
   local escaped = vim.fn.escape(word, "\\")
   local pattern = vim.fn.match(word, "^\\k\\+$") == 0 and ("\\V\\<" .. escaped .. "\\>") or ("\\V" .. escaped)
-  return pattern, match_at_cursor(pattern)
+  -- expand('<cword>') looks ahead across whitespace; don't drop a cursor there.
+  local start = match_at_cursor(pattern)
+  if start then
+    return pattern, start
+  end
 end
 
 --- Keep a cursor at the main cursor's match (`start` col) and move to the next match of `pattern`.
@@ -122,7 +126,8 @@ function M.next_match()
   local mode = api.nvim_get_mode().mode
   if mode == "v" or mode == "V" or mode == "\22" then
     local text = table.concat(vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = mode }), "\n")
-    api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+    -- Leave Visual mode without consuming any keys queued after <C-n>.
+    vim.cmd.normal({ args = { vim.keycode("<Esc>") }, bang = true })
     local start = vim.fn.getpos("'<")
     api.nvim_win_set_cursor(0, { start[2], start[3] - 1 })
     local literal = vim.fn.escape(text, "\\"):gsub("\n", "\\n")

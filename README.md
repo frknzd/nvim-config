@@ -6,7 +6,8 @@ Built on [LazyVim](https://www.lazyvim.org). Most of what you see is stock LazyV
 > Tip: `<leader>?` shows every normal-mode keymap, including non-leader ones.
 
 Requires Neovim ≥ 0.11 (tested on 0.13), git, a Nerd Font, and `ripgrep`/`fd` (used by LazyVim pickers).
-Optional: `lazygit`, `tmux` (with `vim-tmux-navigator` on the tmux side), `clojure-lsp`.
+Optional: `lazygit`, `tmux` (with `vim-tmux-navigator` on the tmux side), `clojure-lsp`,
+`brew install llvm gcc` (newest Clang/clangd and GCC for C/C++).
 
 ## Layout
 
@@ -17,6 +18,7 @@ lua/config/options.lua    -> option tweaks
 lua/config/clojure_completion.lua -> clojure-lsp completion fixes (used by lsp.lua)
 lua/config/conjure.lua    -> early REPL state setup, preserving LazyVim's Conjure init
 lua/config/git_base.lua   -> shared "stack base" picker for diffview/gitsigns
+lua/config/cpp.lua        -> C/C++ toolchain picker, single-file build/run/debug (used by cpp.lua)
 lua/plugins/*.lua         -> one file per plugin / topic
 lua/groove/, colors/, lua/lualine/themes/ -> Groove colorscheme
 lua/linestrip/            -> line-length strip (+ satellite handler)
@@ -43,7 +45,7 @@ disable the terminal effects. Bloom applies throughout Kitty, including shells.
 
 ## LazyVim extras enabled
 
-DAP core, test core (neotest), plus language support for **Clojure, Java, JSON, Markdown, Python, Rust, Tailwind,
+DAP core, test core (neotest), plus language support for **C/C++ (clangd), Clojure, Java, JSON, Markdown, Python, Rust, Tailwind,
 TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 
 ## General changes
@@ -66,6 +68,7 @@ TOML, TypeScript (vtsls)**. Toggle with `:LazyExtras`.
 | Reload changed files | `hotreload.lua` | Visible buffers reload when their file changes on disk. |
 | Clear breakpoints | `dap.lua` | `<leader>dD` clears all DAP breakpoints. |
 | Rust | `rust.lua`, `colors/groove.lua` | Clippy lints on save (`--no-deps`), rounded floats for `rustaceanvim` and `crates.nvim`, Groove highlights for `crates.nvim`, and extra buffer-local Rust keys (`<leader>cD` render diagnostic, `<leader>cE` explain error, `<leader>cM` expand macro, `<leader>cO` open Cargo.toml, `<leader>cP` parent module, `<leader>cT` runnables) alongside LazyVim's `<leader>cR`/`<leader>dr`. |
+| C/C++ | `cpp.lua`, `lua/config/cpp.lua` | clangd from Homebrew LLVM (falls back to `PATH`), with `--query-driver` so GCC's libstdc++ headers resolve. Pick compiler (Homebrew Clang, newest Homebrew GCC, Apple Clang) and C++/C standard with `<leader>cv` / `:CppToolchain` (default Homebrew Clang, `c++2c`, `c23`; remembered across sessions). `<leader>cx` builds and runs the current file in a right split, `<leader>cX` builds with `-g -O0` and debugs it with codelldb. Files without `compile_commands.json`/`compile_flags.txt` get the same compiler/flags in clangd, so diagnostics match the build; project files keep their own flags. `<leader>ch` switches source/header. |
 | Rust tests | `lazyvim.json` (`test.core` extra) | neotest with `rustaceanvim`'s adapter: `<leader>tr` nearest, `<leader>tt` file, `<leader>tT` all, `<leader>ts` summary, `<leader>to` output, `<leader>td` debug nearest. |
 
 ### Diffview keys (`<leader>gv…`)

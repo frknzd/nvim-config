@@ -12,7 +12,7 @@ run() {
     status=1
   fi
 }
-for t in config groove linestrip diagbox; do
+for t in config cpp groove linestrip diagbox; do
   run "$t" nvim --headless "+luafile tests/$t.lua" '+qa!'
 done
 run clojure-completion nvim --headless --clean -l tests/clojure-completion.lua

@@ -26,6 +26,8 @@ hl.FloatTitle = { fg = c.focus, bg = c.bg }
 hl.FloatFooter = { fg = c.fg_dim, bg = c.bg }
 hl.WinSeparator = { fg = c.bg3 }
 hl.VertSplit = link("WinSeparator")
+-- Snacks splits (e.g. the explorer sidebar) sit on the editor background like any split.
+hl.SnacksWinSeparator = link("WinSeparator")
 hl.CursorLine = { bg = c.bg1 }
 hl.CursorColumn = { bg = c.bg1 }
 hl.ColorColumn = { bg = c.bg1 }
@@ -431,7 +433,6 @@ for _, g in ipairs({
   "NoicePopupmenuBorder",
   "NoiceHoverBorder",
   "SnacksInputBorder",
-  "SnacksWinSeparator",
 }) do
   hl[g] = link("FloatBorder")
 end

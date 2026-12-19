@@ -183,6 +183,29 @@ return {
         layouts = {
           default = { layout = picker_size },
           vertical = { layout = picker_size },
+          -- The explorer sidebar is a split, which cannot carry a border itself.
+          -- Frame one inner box (like the default picker) instead of only the
+          -- input, so the whole panel reads as a single bracketed surface.
+          sidebar = {
+            layout = {
+              backdrop = false,
+              width = 40,
+              min_width = 40,
+              height = 0,
+              position = "left",
+              border = "none",
+              box = "vertical",
+              {
+                box = "vertical",
+                border = true,
+                title = "{title} {live} {flags}",
+                title_pos = "center",
+                { win = "input", height = 1, border = "bottom" },
+                { win = "list", border = "none" },
+                { win = "preview", title = "{preview}", height = 0.4, border = "top" },
+              },
+            },
+          },
         },
         sources = {
           -- Load all non-blank lines once, then fuzzy-filter them in-process.

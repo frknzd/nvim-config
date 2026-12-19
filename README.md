@@ -16,6 +16,8 @@ init.lua                  -> loads lua/config/lazy.lua
 lazyvim.json              -> enabled LazyVim extras (see below)
 lua/config/options.lua    -> option tweaks
 lua/config/clojure_completion.lua -> clojure-lsp completion fixes (used by lsp.lua)
+lua/config/clojure_definition.lua -> clojure-lsp definition fixes (used by lsp.lua)
+lua/config/jar_uri.lua            -> read-only buffers for zipfile:// jar entries
 lua/config/conjure.lua    -> early REPL state setup, preserving LazyVim's Conjure init
 lua/config/git_base.lua   -> shared "stack base" picker for diffview/gitsigns
 lua/config/cpp.lua        -> C/C++ toolchain picker, single-file build/run/debug (used by cpp.lua)
@@ -283,6 +285,11 @@ Most custom work lives here.
 - **Completion fixes** (`config/clojure_completion.lua`): removes duplicates, hides CLJS-only
   symbols in `.clj` files, shows the namespace next to each item, and after 3+ chars suggests
   public vars from **not-yet-required namespaces** — accepting one adds the `:require` for you.
+- **Go to definition into libraries** (`config/jar_uri.lua`, `config/clojure_definition.lua`):
+  `zipfile://…jar::…` targets (stdlib, dependencies) open as read-only buffers that stay attached
+  to the server. In a monorepo, a jar target is swapped for the version on the current module's
+  classpath (from `:project-specs` `:classpath-cmd`), and Java class targets land on the class
+  declaration instead of line 1.
 - **Conjure, two REPLs at once** (`config/conjure.lua`): `.clj`/`.cljc`/`.edn` buffers talk to the JVM nREPL
   (`.nrepl-port`), `.cljs` buffers talk to shadow-cljs (`.shadow-cljs/nrepl.port`). Switching
   buffers switches REPL automatically. Conjure will **not** auto-start a babashka REPL — start
@@ -303,6 +310,7 @@ Most custom work lives here.
 | `groove.lua` | colorscheme roles and treesitter captures |
 | `linestrip.lua` | line-length strip |
 | `clojure-completion.lua` | completion filtering and namespace discovery |
+| `clojure-definition.lua` | per-module library versions and Java class targets for go-to-definition |
 | `structural-editing.lua` | paredit insert-mode behaviour |
 | `rdbg/*.lua` | offline rdbg modules and the composed workspace against a fake nvim-dap |
 | `rdbg-live/*.lua` | opt-in: real adapters and latency (`tests/rdbg-live/run.sh`) |

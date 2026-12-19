@@ -176,6 +176,18 @@ end
 -- that file: sibling modules are then seen through their `checkouts` symlinks
 -- and jars, and definitions land on a stale copy of the file.
 local function clojure_root(bufnr, on_dir)
+  -- A dependency file opened from a definition (`zipfile://...jar::...`)
+  -- belongs to the server that pointed there: reuse it so navigation keeps
+  -- working inside the jar instead of starting a rootless server.
+  if require("config.jar_uri").is_jar_uri(vim.api.nvim_buf_get_name(bufnr)) then
+    local alternate = vim.fn.bufnr("#")
+    local clients = alternate > 0 and vim.lsp.get_clients({ name = "clojure_lsp", bufnr = alternate }) or {}
+    local client = clients[1] or vim.lsp.get_clients({ name = "clojure_lsp" })[1]
+    if client and client.root_dir then
+      on_dir(client.root_dir)
+    end
+    return
+  end
   -- Conjure's log (`<cwd>/conjure-log-<pid>.cljc`) is not a source file.
   -- Outside a project it would spawn a rootless clojure-lsp in nvim's cwd;
   -- inside one it adds a phantom file to the real server. Conjure sets
@@ -217,8 +229,9 @@ return {
         ["*"] = { keys = { { "<c-k>", false, mode = "i" } } },
         clojure_lsp = {
           root_dir = clojure_root,
-          on_attach = function(client)
+          on_attach = function(client, bufnr)
             require("config.clojure_completion").attach(client)
+            require("config.clojure_definition").attach(client, bufnr)
           end,
         },
         -- Same as lspconfig's cmd, but started *in* root_dir. Tailwind (and

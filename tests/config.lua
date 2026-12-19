@@ -127,6 +127,19 @@ local ok, err = xpcall(function()
 
   assert(config.plugins.neotest, "test.core extra (neotest) must be enabled")
 
+  -- clojure-lsp definitions into dependencies/stdlib point inside jars.
+  local jar_uri = require("config.jar_uri")
+  file("jar/clojure/core.clj")
+  vim.fn.writefile({ "(ns clojure.core)", "(defn map [])" }, temporary .. "/jar/clojure/core.clj")
+  vim.system({ "zip", "-q", "-r", "../dep.jar", "clojure" }, { cwd = temporary .. "/jar" }):wait()
+  vim.cmd.edit(vim.fn.fnameescape("zipfile://" .. temporary .. "/dep.jar::clojure/core.clj"))
+  assert(vim.api.nvim_buf_get_lines(0, 1, 2, false)[1] == "(defn map [])", "Read zipfile:// jar entry")
+  assert(
+    vim.bo.filetype == "clojure" and not vim.bo.modifiable and not vim.bo.modified,
+    "Jar entry is read-only Clojure"
+  )
+  vim.cmd("bwipeout!")
+
   if vim.fn.executable("lazygit") == 1 then
     vim.o.columns = 160
     vim.o.lines = 45

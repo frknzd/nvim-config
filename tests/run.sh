@@ -16,6 +16,7 @@ for t in config cpp groove linestrip diagbox; do
   run "$t" nvim --headless "+luafile tests/$t.lua" '+qa!'
 done
 run clojure-completion nvim --headless --clean -l tests/clojure-completion.lua
+run clojure-definition nvim --headless --clean -l tests/clojure-definition.lua
 run structural-editing nvim --headless --clean -l tests/structural-editing.lua
 run neon nvim --headless --clean -l tests/neon.lua
 for t in tests/rdbg/*.lua; do

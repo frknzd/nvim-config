@@ -51,7 +51,8 @@ end
 local function swatches(self)
   local win, model = window(self.source), self.assembly.model
   local buf, path = self.source.buf, self.source.path
-  local key = win and path and model and (tostring(win) .. buf .. path) or nil
+  -- Edits can move extmarks or bring previously out-of-range assembly lines back into view.
+  local key = win and path and model and table.concat({ win, buf, api.nvim_buf_get_changedtick(buf), path }, ":") or nil
   if self.swatch_key == key and self.swatch_model == model then
     return
   end

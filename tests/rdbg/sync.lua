@@ -299,6 +299,9 @@ H.run(function()
   H.eq({}, swatches(), "swatches skip lines past the shrunk buffer")
   api.nvim_buf_set_lines(sbuf, 0, -1, false, vim.split(("x\n"):rep(19) .. "x", "\n"))
 
+  sync:render(ctx)
+  H.eq({ [8] = "RdbgTestNum8", [9] = "RdbgTestNum9" }, swatches(), "restored lines regain swatches with the same model")
+
   -- Marked buffers that were wiped do not break clearing.
   local gone = scratch(3)
   sync.marked[gone] = true
@@ -342,9 +345,7 @@ H.run(function()
   H.eq("source", sync.intent.from, "move wins over reset")
 
   -- Swatches: a missing path in the model clears them; losing the source
-  -- window clears them too. (A new model is needed after the buffer grew
-  -- back: nvim-95y, stale swatches.)
-  asm.model = model(4)
+  -- window clears them too.
   sync:render(ctx)
   H.eq({ [8] = "RdbgTestNum8", [9] = "RdbgTestNum9" }, swatches(), "swatches")
   asm.model = { sources = {}, rows = {}, pc = nil }

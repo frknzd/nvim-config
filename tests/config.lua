@@ -79,6 +79,56 @@ local ok, err = xpcall(function()
 
   local blink = plugin.values(config.plugins["blink.cmp"], "opts", false)
   assert(blink.snippets.preset == "default", "Keep native snippets")
+  local border = require("config.popup").border
+  local docs, code = border(), border("code")
+  local function popup_hl(name)
+    return vim.api.nvim_get_hl(0, { name = name, link = false })
+  end
+  local glyphs = { "┏", "▄", "┓", "│", "┛", "▀", "┗", "│" }
+  for name, frame in pairs({ Info = docs, Hint = code, Error = border(1), Warn = border(2) }) do
+    for i, cell in ipairs(frame) do
+      local hl = popup_hl(cell[2])
+      local cap = i == 2 or i == 6
+      local fg = cap and popup_hl("NormalFloat").bg or popup_hl("DiagnosticFloating" .. name).fg
+      assert(cell[1] == glyphs[i] and hl.fg == fg, "Wrong bracket stroke or fill: " .. cell[2])
+      assert(hl.bg == popup_hl("Normal").bg, "Popup fill must not extend outside the brackets")
+    end
+  end
+  assert(vim.deep_equal(blink.completion.menu.border, code) and vim.deep_equal(blink.signature.window.border, code))
+  assert(vim.deep_equal(blink.completion.documentation.window.border, docs))
+  local noice = plugin.values(config.plugins["noice.nvim"], "opts", false)
+  for _, view in ipairs({ "popup", "hover", "confirm" }) do
+    assert(vim.deep_equal(noice.views[view].border.style, docs), view)
+  end
+  for _, view in ipairs({ "popupmenu", "cmdline_popup", "cmdline_popupmenu", "cmdline_input" }) do
+    assert(vim.deep_equal(noice.views[view].border.style, code), view)
+  end
+  local clangd = plugin.values(config.plugins["clangd_extensions.nvim"], "opts", false)
+  assert(vim.deep_equal(clangd.symbol_info.border, docs) and vim.deep_equal(clangd.memory_usage.border, docs))
+  local git = plugin.values(config.plugins["gitsigns.nvim"], "opts", false)
+  assert(vim.deep_equal(git.preview_config.border, docs))
+  assert(vim.deep_equal(plugin.values(config.plugins["which-key.nvim"], "opts", false).win.border, docs))
+  assert(vim.deep_equal(config.options.ui.border, docs))
+  local function float_border(style)
+    local win =
+      vim.api.nvim_open_win(0, false, { relative = "editor", row = 0, col = 0, width = 10, height = 1, border = style })
+    local result = vim.api.nvim_win_get_config(win).border
+    vim.api.nvim_win_close(win, true)
+    return result
+  end
+  assert(vim.deep_equal(float_border(), docs) and vim.deep_equal(float_border("rounded"), docs))
+  assert(float_border("none") == "none", "Do not frame borderless overlays")
+  assert(vim.deep_equal(float_border(code), code), "Do not overwrite per-popup accents")
+  local backdrop = vim.api.nvim_open_win(0, false, {
+    relative = "editor",
+    row = 0,
+    col = 0,
+    width = vim.o.columns,
+    height = vim.o.lines,
+    focusable = false,
+  })
+  assert(vim.api.nvim_win_get_config(backdrop).border == "none", "Do not frame full-screen dimmers")
+  vim.api.nvim_win_close(backdrop, true)
   assert(not config.plugins.LuaSnip, "Do not install an unused snippet engine")
   assert(opts.servers.jsonls.settings.json.validate.enable, "Keep JSON extra settings")
 
@@ -116,16 +166,18 @@ local ok, err = xpcall(function()
     rust.server.default_settings["rust-analyzer"].check.command == "clippy",
     "rust-analyzer must run clippy on save"
   )
-  assert(rust.tools.float_win_config.border == "rounded", "rustaceanvim floats must use rounded borders")
+  assert(vim.deep_equal(rust.tools.float_win_config.border, docs), "Rust popup brackets")
   assert(not config.plugins.rustaceanvim._.loaded, "rustaceanvim is not loaded without a Rust buffer")
   local crates = plugin.values(config.plugins["crates.nvim"], "opts", false)
-  assert(crates.popup.border == "rounded", "crates.nvim popups must use rounded borders")
+  assert(vim.deep_equal(crates.popup.border, docs), "Crate popup brackets")
   assert(
     vim.api.nvim_get_hl(0, { name = "CratesNvimVersion", create = false }).fg,
     "Groove must define crates.nvim highlights"
   )
 
   assert(config.plugins.neotest, "test.core extra (neotest) must be enabled")
+  local neotest = plugin.values(config.plugins.neotest, "opts", false)
+  assert(vim.deep_equal(neotest.floating.border, docs), "Neotest bypasses the WinNew fallback")
 
   -- clojure-lsp definitions into dependencies/stdlib point inside jars.
   local jar_uri = require("config.jar_uri")
@@ -146,6 +198,7 @@ local ok, err = xpcall(function()
     local git_root = LazyVim.root.git()
     local win = Snacks.lazygit({ cwd = git_root })
     assert(win and win:valid(), "lazygit should open in a float")
+    assert(vim.deep_equal(vim.api.nvim_win_get_config(win.win).border, docs), "LazyGit popup brackets")
     local ready = vim.wait(3000, function()
       local txt = table.concat(vim.api.nvim_buf_get_lines(win.buf, 0, 3, false), ""):gsub("%s+", "")
       return txt:find("Status") ~= nil

@@ -36,7 +36,7 @@ return {
     opts = function(_, opts)
       opts.tools = vim.tbl_deep_extend("force", opts.tools or {}, {
         float_win_config = {
-          border = "rounded",
+          border = require("config.popup").border(),
         },
       })
       opts.tools.executor = right_executor
@@ -99,7 +99,7 @@ return {
     "Saecki/crates.nvim",
     opts = {
       popup = {
-        border = "rounded",
+        border = require("config.popup").border(),
       },
     },
   },

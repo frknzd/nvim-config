@@ -276,7 +276,7 @@ local function show_result(lines, origin)
   if origin and api.nvim_win_is_valid(origin) and api.nvim_get_current_win() ~= origin then
     return -- never move focus or pop up elsewhere for a late reply
   end
-  vim.lsp.util.open_floating_preview(lines, "", { border = "single", focus_id = "rdbg_evaluate" })
+  vim.lsp.util.open_floating_preview(lines, "", { border = require("config.popup").border(), focus_id = "rdbg_evaluate" })
 end
 
 function Keys:register()

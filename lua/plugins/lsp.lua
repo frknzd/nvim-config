@@ -1,3 +1,5 @@
+local border = require("config.popup").border
+
 local function is_editor_window(win)
   return win ~= 0 and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative == ""
 end
@@ -288,9 +290,15 @@ return {
         },
       },
       views = {
+        popup = { border = { style = border() } },
+        popupmenu = { border = { style = border("code") } },
+        cmdline_popup = { border = { style = border("code") } },
+        cmdline_popupmenu = { border = { style = border("code") } },
+        cmdline_input = { border = { style = border("code") } },
+        confirm = { border = { style = border() } },
         hover = {
           border = {
-            style = "rounded",
+            style = border(),
             padding = { 0, 1 },
           },
           position = { row = 2, col = 1 },
@@ -354,7 +362,7 @@ return {
           -- A compact, adaptive menu is easier to scan than a full-width strip.
           min_width = 34,
           max_height = 12,
-          border = "rounded",
+          border = border("code"),
           scrolloff = 1,
           scrollbar = false,
           direction_priority = { "s", "n" },
@@ -379,7 +387,7 @@ return {
             min_width = 30,
             max_width = 64,
             max_height = 16,
-            border = "rounded",
+            border = border(),
             scrollbar = false,
           },
         },
@@ -397,7 +405,7 @@ return {
           show_documentation = true,
           -- Keep each token's usual syntax color in the active parameter.
           treesitter_highlighting = true,
-          border = "rounded",
+          border = border("code"),
           scrollbar = false,
         },
       },

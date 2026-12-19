@@ -23,6 +23,7 @@ require("lazy").setup({
     lazy = false, -- only LazyVim's own plugins are lazy by default
     version = false, -- track the latest commit (many plugins have stale releases)
   },
+  ui = { border = require("config.popup").border() },
   install = { colorscheme = { "groove", "habamax" } },
   rocks = { enabled = false }, -- no plugin needs luarocks
   checker = { enabled = true, notify = false }, -- check for updates in the background, silently

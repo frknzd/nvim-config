@@ -2,6 +2,7 @@ return {
   {
     "folke/which-key.nvim",
     opts = {
+      win = { border = require("config.popup").border() },
       -- Discover multi-key prefixes in every mode, not only the normal,
       -- visual/select, and operator-pending modes enabled by default.
       triggers = {

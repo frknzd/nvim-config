@@ -61,15 +61,6 @@ local p = {
   ["strip_neutral"] = "#343331",
   ["strip_near"] = "#473930",
   ["strip_mark"] = "#ff9645",
-  -- Inline diagnostic boxes (lua/diagbox): 18% severity tint over bg, and a 60% muted fg for meta.
-  ["diag_error_bg"] = "#4f3330",
-  ["diag_warn_bg"] = "#4d442d",
-  ["diag_info_bg"] = "#364046",
-  ["diag_hint_bg"] = "#394841",
-  ["diag_error_meta"] = "#b85244",
-  ["diag_warn_meta"] = "#b3913b",
-  ["diag_info_meta"] = "#5b8196",
-  ["diag_hint_meta"] = "#69a185",
   -- Multicursors (:h mcursor): extra cursor fills while editing / placing. Kitty's outline shader
   -- matches these exact colours (MC_ACTIVE / MC_WAITING in ~/.config/kitty/shaders/neon.pipeline,
   -- linear RGB) to draw them hollow, solid or dotted; tests/termcursors.lua checks they stay in sync.

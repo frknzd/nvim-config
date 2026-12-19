@@ -1,3 +1,16 @@
+local border = require("config.popup").border
+
+-- Snacks rebuilds the frame on resize. Set it on the layout itself, preserving
+-- internal separators (e.g. the bottom edge of the picker input).
+local function frame_picker(box)
+  if box.border == true then
+    box.border = border()
+  end
+  for _, child in ipairs(box) do
+    frame_picker(child)
+  end
+end
+
 -- Use the full width and leave a thin strip below the floating views.
 local picker_size = { width = 0, height = 0.99, min_width = 0, min_height = 0 }
 
@@ -97,6 +110,14 @@ return {
       },
     },
     opts = {
+      styles = {
+        input = { border = border("code") },
+        notification = { border = border() },
+        notification_history = { border = border() },
+        -- Keep the scratch body and its footer on the same NormalFloat surface.
+        scratch = { border = border(), wo = { winhighlight = "" } },
+        blame_line = { border = border() },
+      },
       -- Don't show vim marks (`ma`, `mj`, ...) in the gutter; only signs.
       statuscolumn = { left = { "sign" } },
       -- snacks writes ~/.cache/nvim/lazygit-theme.yml by resolving these
@@ -104,6 +125,7 @@ return {
       -- colors/groove.lua. Explicit roles keep git UI independent of syntax.
       lazygit = {
         win = {
+          border = border(),
           width = 0,
           height = 0.99,
           -- Hide instead of quitting so reopening <leader>gg is instant; `q` still quits.
@@ -143,6 +165,11 @@ return {
       },
       picker = {
         config = function(opts)
+          for _, preset in pairs(opts.layouts) do
+            if type(preset) == "table" and preset.layout then
+              frame_picker(preset.layout)
+            end
+          end
           local on_show = opts.on_show
           opts.on_show = function(picker)
             if on_show then

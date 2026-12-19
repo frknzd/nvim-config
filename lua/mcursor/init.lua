@@ -35,6 +35,12 @@ end
 
 local function changed()
   require("termcursors").refresh_highlight()
+  -- CmdAtom runs after every command, including navigation inside a diagnostic card.
+  local active = M.active()
+  if active ~= (vim.b.mcursor_active == true) then
+    vim.b.mcursor_active = active
+    api.nvim_exec_autocmds("User", { pattern = "MCursorChanged" })
+  end
 end
 
 -- Set by the native placing commands until their action has finished (see CmdAtom below).

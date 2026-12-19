@@ -245,7 +245,7 @@ local function show(op, arch, doc)
     vim.list_extend(lines, { "", "[Reference](" .. doc.url .. ")" })
   end
   vim.lsp.util.open_floating_preview(lines, "markdown", {
-    border = "rounded",
+    border = require("config.popup").border(),
     focus_id = "asmdoc",
     max_width = 90,
     max_height = 25,

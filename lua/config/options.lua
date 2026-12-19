@@ -1,6 +1,7 @@
 -- Loaded by LazyVim before plugins. Defaults:
 -- https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/options.lua
 vim.g.autoformat = false
+require("config.popup").setup()
 
 require("config.conjure").setup()
 require("config.jar_uri").setup() -- go-to-definition into jars (clojure-lsp)

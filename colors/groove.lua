@@ -21,8 +21,9 @@ hl.Normal = { fg = c.fg, bg = c.bg }
 hl.NormalNC = link("Normal")
 hl.NormalFloat = { fg = c.fg, bg = c.bg1 }
 hl.FloatBorder = { fg = c.bg3, bg = c.bg1 }
-hl.FloatTitle = { fg = c.focus, bg = c.bg1 }
-hl.FloatFooter = { fg = c.fg_dim, bg = c.bg1 }
+-- Titles replace half-cell caps, so their full cells belong to the outer background.
+hl.FloatTitle = { fg = c.focus, bg = c.bg }
+hl.FloatFooter = { fg = c.fg_dim, bg = c.bg }
 hl.WinSeparator = { fg = c.bg3 }
 hl.VertSplit = link("WinSeparator")
 hl.CursorLine = { bg = c.bg1 }
@@ -449,8 +450,8 @@ hl.SnacksInputPrompt = { fg = c.focus, bg = c.bg1 }
 for _, win in ipairs({ "", "List", "Input", "Preview", "Box" }) do
   hl["SnacksPicker" .. win] = { fg = c.fg, bg = c.bg1 }
   hl["SnacksPicker" .. win .. "Border"] = { fg = c.bg3, bg = c.bg1 }
-  hl["SnacksPicker" .. win .. "Title"] = { fg = c.bg, bg = c.focus }
-  hl["SnacksPicker" .. win .. "Footer"] = { fg = c.fg_dim, bg = c.bg1 }
+  hl["SnacksPicker" .. win .. "Title"] = link("FloatTitle")
+  hl["SnacksPicker" .. win .. "Footer"] = link("FloatFooter")
 end
 hl.SnacksPickerCursorLine = { bg = c.bg2 }
 hl.SnacksPickerListCursorLine = { bg = c.bg2 }
@@ -521,9 +522,9 @@ local levels = { Error = c.error, Warn = c.type, Info = c.info, Debug = c.fg_dim
 for level, colour in pairs(levels) do
   hl["SnacksNotifier" .. level] = link("NormalFloat")
   hl["SnacksNotifierBorder" .. level] = link("FloatBorder")
-  hl["SnacksNotifierTitle" .. level] = { fg = colour, bg = c.bg1 }
+  hl["SnacksNotifierTitle" .. level] = { fg = colour, bg = c.bg }
   hl["SnacksNotifierIcon" .. level] = { fg = colour, bg = c.bg1 }
-  hl["SnacksNotifierFooter" .. level] = { fg = c.fg_dim, bg = c.bg1 }
+  hl["SnacksNotifierFooter" .. level] = link("FloatFooter")
   local up = level:upper()
   hl["Notify" .. up .. "Body"] = link("NormalFloat")
   hl["Notify" .. up .. "Border"] = link("FloatBorder")
@@ -796,7 +797,9 @@ hl["@markup.list"] = { fg = c.keyword }
 hl.DiagnosticHint = { fg = c.hint }
 hl.MiniIconsRed = { fg = c.fg_muted }
 hl.NoiceCmdlineIconSearch = { fg = c.warning }
-hl.NoiceCmdlinePopupBorderSearch = { fg = c.bg3, bg = c.bg1 }
+-- Noice's per-command title groups default to the corresponding border highlights.
+hl.NoiceCmdlinePopupBorder = link("FloatTitle")
+hl.NoiceCmdlinePopupBorderSearch = link("FloatTitle")
 hl.NoiceFormatProgressDone = { fg = c.focus, bg = c.info_bg }
 hl.NoiceLspProgressSpinner = { fg = c.warning }
 hl.SatelliteSearch = { fg = c.warning }
@@ -992,13 +995,6 @@ hl.LineStripFaint = { bg = c.strip_faint }
 hl.LineStripNeutral = { bg = c.strip_neutral }
 hl.LineStripNear = { bg = c.strip_near }
 hl.SatelliteLineLength = { fg = c.strip_mark }
--- Inline diagnostic boxes (lua/diagbox): solid icon cell, tinted message, muted source/code.
-for name, key in pairs({ Error = "error", Warn = "warn", Info = "info", Hint = "hint" }) do
-  local fg = c[({ error = "error", warn = "warning", info = "info", hint = "hint" })[key]]
-  hl["DiagBox" .. name] = { fg = fg, bg = c["diag_" .. key .. "_bg"] }
-  hl["DiagBox" .. name .. "Icon"] = { fg = c.bg, bg = fg, bold = true }
-  hl["DiagBox" .. name .. "Meta"] = { fg = c["diag_" .. key .. "_meta"], bg = c["diag_" .. key .. "_bg"], italic = true }
-end
 -- Clojure: keep all 7 roles distinct and balanced:
 --   :keywords    = orange (c.special, matching global @string.special.symbol)
 --   core macros  = red (c.keyword, matching control flow/declarations)

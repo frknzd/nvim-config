@@ -568,7 +568,7 @@ function Controls:help()
     width = width,
     height = height,
     style = "minimal",
-    border = "single",
+    border = require("config.popup").border(),
     title = clean(" Help" .. title_view .. " · Esc/q close "),
   })
   vim.wo[win].cursorline = true
@@ -657,7 +657,7 @@ function Controls:palette()
     width = width,
     height = 1,
     style = "minimal",
-    border = "single",
+    border = require("config.popup").border("code"),
     title = " Debug Palette · Enter run · Esc cancel ",
   })
   local list_win = api.nvim_open_win(list_buf, false, {
@@ -667,7 +667,7 @@ function Controls:palette()
     width = width,
     height = list_height,
     style = "minimal",
-    border = "single",
+    border = require("config.popup").border("code"),
   })
   vim.wo[prompt_win].wrap = false
   vim.wo[list_win].wrap = false

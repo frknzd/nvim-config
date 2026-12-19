@@ -25,6 +25,10 @@ return {
   },
   {
     "p00f/clangd_extensions.nvim",
+    opts = {
+      symbol_info = { border = require("config.popup").border() },
+      memory_usage = { border = require("config.popup").border() },
+    },
     init = function()
       require("config.cpp").setup()
     end,

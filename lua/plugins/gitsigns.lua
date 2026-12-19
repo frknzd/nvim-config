@@ -74,6 +74,8 @@ return {
   {
     "lewis6991/gitsigns.nvim",
     opts = function(_, opts)
+      opts.preview_config = opts.preview_config or {}
+      opts.preview_config.border = require("config.popup").border()
       local on_attach = opts.on_attach
       opts.on_attach = function(bufnr)
         if on_attach and on_attach(bufnr) == false then

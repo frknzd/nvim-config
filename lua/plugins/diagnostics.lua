@@ -1,6 +1,4 @@
--- Diagnostics UI: rectangular inline boxes (lua/diagbox) instead of native virtual text, a bordered
--- float with source and code, and severity-coloured line numbers. The spec is virtual and loads
--- at startup so the handler exists before the first LSP/linter publishes diagnostics.
+-- Register the idle preview before the first diagnostic publication. Keep full details on <leader>cd.
 local sev = vim.diagnostic.severity
 
 local function icon(name)
@@ -19,7 +17,7 @@ return {
       })
       local saved = nil
       Snacks.toggle({
-        name = "Inline Diagnostic Boxes",
+        name = "Automatic Diagnostic Cards",
         get = function()
           return vim.diagnostic.config().diagbox ~= false and vim.diagnostic.config().diagbox ~= nil
         end,
@@ -45,18 +43,11 @@ return {
       }
       opts.diagnostics = vim.tbl_deep_extend("force", opts.diagnostics or {}, {
         severity_sort = true,
-        virtual_text = false, -- replaced by the diagbox handler
-        diagbox = {}, -- handler options must be a table (vim.diagnostic reads .severity)
-        signs = {
-          numhl = {
-            [sev.ERROR] = "DiagnosticSignError",
-            [sev.WARN] = "DiagnosticSignWarn",
-            [sev.INFO] = "DiagnosticSignInfo",
-            [sev.HINT] = "DiagnosticSignHint",
-          },
-        },
+        virtual_text = false,
+        virtual_lines = false,
+        diagbox = {},
         float = {
-          border = "rounded",
+          border = require("config.popup").border(),
           source = "if_many",
           header = "",
           prefix = function(d)

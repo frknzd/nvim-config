@@ -51,6 +51,8 @@ return {
     "nvim-neotest/neotest",
     optional = true,
     opts = {
+      -- Neotest creates and resizes output floats with noautocmd, bypassing WinNew.
+      floating = { border = require("config.popup").border() },
       output_panel = {
         open = function()
           vim.cmd("botright vsplit")

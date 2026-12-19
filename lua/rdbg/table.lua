@@ -585,7 +585,7 @@ function Tree:open(row)
     width = width,
     height = height,
     style = "minimal",
-    border = "single",
+    border = require("config.popup").border(),
     title = " Value · y copy · Esc close ",
   })
   self.inspector = win

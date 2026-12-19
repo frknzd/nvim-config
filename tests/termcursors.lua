@@ -88,7 +88,7 @@ local ok, err = xpcall(function()
   drop({ { 1, 6 }, { 2, 0 }, { 3, 0 } }, { 4, 0 })
   local got = tc.collect()
   assert(show(got) == show({ { 1, 7, 1 }, { 2, 1, 1 }, { 3, 1, 1 } }), "Native cursors: " .. show(got))
-  vim.wo.number = true -- 4-column number gutter shifts everything
+  vim.wo.number, vim.wo.numberwidth = true, 4 -- 4-column number gutter shifts everything
   vim.cmd("redraw")
   got = tc.collect()
   assert(got[1][2] == 7 + 4 and got[3][2] == 1 + 4, "Gutter offset: " .. show(got))

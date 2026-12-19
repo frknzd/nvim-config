@@ -6,8 +6,9 @@ return {
     virtual = true,
     event = "VeryLazy",
     config = function()
-      require("mcursor").setup()
-      require("termcursors").setup()
+      local mcursor = require("mcursor")
+      mcursor.setup()
+      require("termcursors").setup({ group = mcursor.group })
     end,
   },
   {

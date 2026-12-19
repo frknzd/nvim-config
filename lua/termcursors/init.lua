@@ -1,6 +1,7 @@
--- termcursors: Neovim's native multicursors (:h mcursor) drawn as real kitty cursors inside tmux.
+-- termcursors: Neovim's native multicursors (:h mcursor) drawn as real kitty cursors, also in tmux.
 --
--- Outside tmux there is nothing to do: Neovim's TUI speaks kitty's multiple cursors protocol
+-- It owns the MCursor highlight: a link to the current phase's group (lua/mcursor: MCursorPlace or
+-- MCursorEdit). Outside tmux that is all: Neovim's TUI speaks kitty's multiple cursors protocol
 -- (https://sw.kovidgoyal.net/kitty/multiple-cursors-protocol/) itself, with MCursor's colours and
 -- the main cursor's shape. Inside tmux its support query goes unanswered (tmux does not know the
 -- protocol), so the TUI falls back to painting MCursor highlights. Then, if the tmux client is
@@ -9,7 +10,7 @@
 --   * reads the cursors (extmarks in the "nvim.multicursor" namespace) of the current window after
 --     every redraw, maps them to screen cells and shifts them by the pane's position;
 --   * sends `CSI > 29;2:y:x q` (shape 29 = follow the main cursor) wrapped in tmux passthrough,
---     with MCursor's colours, and blanks MCursor so the TUI does not also paint blocks;
+--     with the phase group's colours, and blanks MCursor so the TUI does not also paint blocks;
 --   * clears its cells when the pane is hidden: tmux never clears extra cursors itself, and it drops
 --     passthrough from panes in copy-mode, so then the clear goes straight to the client's tty.
 --
@@ -40,9 +41,11 @@ local state = {
   active = false, -- we draw the cursors (tmux + kitty)
   tmux = nil, -- parsed pane state
   sent = {}, -- cells currently set in the terminal
-  theme = nil, -- MCursor as defined by the colorscheme
   pending = false,
   send = nil, -- injectable writer for tests: send(seq, tty_or_nil)
+  group = function() -- highlight group with the cursors' colours
+    return "MCursor"
+  end,
 }
 M._state = state
 
@@ -217,17 +220,19 @@ end
 
 -- ── Highlights ──────────────────────────────────────────────────────────────
 
-local function capture_theme()
-  state.theme = api.nvim_get_hl(0, { name = M.group, link = false })
-end
-
 local function apply_highlight()
   if state.active then
-    -- The terminal draws the cursors; keep the TUI's fallback from painting blocks too.
+    -- We draw the cursors through tmux; keep the TUI's fallback from painting blocks too.
     api.nvim_set_hl(0, M.group, {})
-  elseif state.theme then
-    api.nvim_set_hl(0, M.group, state.theme)
+  elseif state.group() ~= M.group then
+    api.nvim_set_hl(0, M.group, { link = state.group() })
   end
+end
+
+--- The colours for the escape codes: { fg = text under the cursor, bg = cursor }.
+function M.colors()
+  local hl = api.nvim_get_hl(0, { name = state.group(), link = false })
+  return { fg = hl.fg, bg = hl.bg }
 end
 
 -- ── Sending ─────────────────────────────────────────────────────────────────
@@ -285,7 +290,7 @@ function M.update(force)
   if not force and same(cells, state.sent) then
     return
   end
-  write(M.encode(state.sent, cells, state.theme))
+  write(M.encode(state.sent, cells, M.colors()))
   state.sent = cells
 end
 
@@ -367,26 +372,27 @@ end
 
 -- ── Setup ───────────────────────────────────────────────────────────────────
 
+--- Re-apply MCursor after the phase changed (lua/mcursor), and resend colours in tmux.
+function M.refresh_highlight()
+  apply_highlight()
+  if state.active then
+    schedule_update()
+  end
+end
+
+--- opts.group: function returning the highlight group with the cursors' colours;
 --- opts.force: true/false overrides kitty detection (tests); opts.send: writer (tests).
 function M.setup(opts)
   opts = opts or {}
+  state.group = opts.group or state.group
+  local group = api.nvim_create_augroup("termcursors", { clear = true })
+  api.nvim_create_autocmd("ColorScheme", { group = group, callback = apply_highlight })
+  apply_highlight()
   if not vim.env.TMUX and not opts.send then
     return -- the TUI handles kitty directly, and other terminals get MCursor highlights
   end
   M.forced = opts.force
   state.send = opts.send
-  local group = api.nvim_create_augroup("termcursors", { clear = true })
-  if not state.active then
-    capture_theme() -- while active, MCursor holds our blank version
-  end
-
-  api.nvim_create_autocmd("ColorScheme", {
-    group = group,
-    callback = function()
-      capture_theme()
-      apply_highlight()
-    end,
-  })
 
   api.nvim_set_decoration_provider(api.nvim_create_namespace("termcursors"), {
     on_end = function()

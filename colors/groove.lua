@@ -628,9 +628,12 @@ hl.FlashPrompt = link("NormalFloat")
 hl.FlashPromptIcon = { fg = c.focus }
 
 -- multicursor (:h mcursor): extra cursors look like the main cursor. In kitty they are real
--- terminal cursors in this colour (drawn by Neovim's TUI, or lua/termcursors inside tmux), and the
--- outline shader draws them hollow; elsewhere this is a plain white block.
-hl.MCursor = { fg = c.bg, bg = c.mc_active }
+-- terminal cursors in these colours (drawn by Neovim's TUI, or lua/termcursors inside tmux), and
+-- the outline shader draws them hollow: dotted silver while placing, solid white while editing.
+-- Elsewhere they are plain blocks. lua/termcursors links MCursor to the current phase's group.
+hl.MCursorPlace = { fg = c.bg, bg = c.mc_waiting }
+hl.MCursorEdit = { fg = c.bg, bg = c.mc_active }
+hl.MCursor = link("MCursorEdit")
 hl.MCursorVisual = link("Visual")
 
 -- trouble

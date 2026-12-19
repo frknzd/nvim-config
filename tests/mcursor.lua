@@ -38,6 +38,14 @@ local function fail(err)
   vim.cmd("cquit 1")
 end
 
+local c = require("groove.palette")
+local function phase_bg()
+  return api.nvim_get_hl(0, { name = "MCursor", link = false }).bg
+end
+local function hex(color)
+  return tonumber(color:sub(2), 16)
+end
+
 -- Each step: { setup = fn?, keys = "...", check = fn }.
 local steps = {
   {
@@ -47,36 +55,69 @@ local steps = {
     keys = "<C-q>",
     check = function()
       check(show(cursors()) == show({ { 1, 0 } }), "<C-q> adds: " .. show(cursors()))
+      check(mc.phase() == "place" and phase_bg() == hex(c.mc_waiting), "Placing, silver")
     end,
   },
   {
     keys = "<C-q>",
     check = function()
-      check(#cursors() == 0, "<C-q> again removes")
+      check(#cursors() == 0 and mc.phase() == nil, "<C-q> again removes")
     end,
   },
   {
     keys = "<C-q>jl<C-q>j",
     check = function()
-      check(show(cursors()) == show({ { 1, 0 }, { 2, 1 } }), "Drop, move, drop: " .. show(cursors()))
+      check(show(cursors()) == show({ { 1, 0 }, { 2, 1 } }), "Main cursor moves alone while placing: " .. show(cursors()))
     end,
   },
   {
     keys = "x",
     check = function()
       check(show(lines()) == show({ "ne", "to", "tree" }), "x at every cursor and the main one: " .. show(lines()))
+      check(mc.phase() == "edit" and phase_bg() == hex(c.mc_active), "First edit: editing, white")
+    end,
+  },
+  {
+    keys = "l",
+    check = function()
+      check(show(cursors()) == show({ { 1, 1 }, { 2, 1 } }), "Editing: motions move every cursor (a failing l stays): " .. show(cursors()))
     end,
   },
   {
     keys = "iAB<Esc>",
     check = function()
-      check(show(lines()) == show({ "ABne", "tABo", "tABree" }), "Insert mode types at every cursor: " .. show(lines()))
+      check(show(lines()) == show({ "nABe", "tABo", "trABee" }), "Insert mode types at every cursor: " .. show(lines()))
+    end,
+  },
+  {
+    setup = function()
+      reset({ "aa", "bb" })
+    end,
+    keys = "<C-q>ji",
+    check = function()
+      check(api.nvim_get_mode().mode == "i" and mc.phase() == "edit", "Entering Insert mode is the first edit")
+    end,
+  },
+  {
+    keys = "X<Esc><Esc>",
+    check = function()
+      check(show(lines()) == show({ "Xaa", "Xbb" }) and #cursors() == 0, "Typed at both, then cleared: " .. show(lines()))
+    end,
+  },
+  {
+    -- Back into an editing session for the <Esc> steps below.
+    setup = function()
+      reset({ "one", "two", "three" })
+    end,
+    keys = "<C-q>j<C-q>jx",
+    check = function()
+      check(mc.phase() == "edit", "Editing again")
     end,
   },
   {
     keys = "<Esc>",
     check = function()
-      check(#cursors() == 0, "<Esc> clears cursors")
+      check(#cursors() == 0, "<Esc> while editing clears cursors")
       vim.fn.setreg("/", "t")
       vim.o.hlsearch = true
       vim.cmd("let v:hlsearch = 1")
@@ -90,46 +131,68 @@ local steps = {
   },
   {
     setup = function()
+      reset({ "aa", "bb", "cc" })
+    end,
+    keys = "<C-q>j<Esc>",
+    check = function()
+      check(#cursors() == 1 and mc.phase() == "edit", "<Esc> while placing: switch to editing, keep cursors: " .. show(cursors()) .. " phase=" .. tostring(mc.phase()) .. " follow=" .. tostring(vim.bo.follow))
+    end,
+  },
+  {
+    keys = "<Esc>",
+    check = function()
+      check(#cursors() == 0, "...and <Esc> again clears")
+    end,
+  },
+  {
+    setup = function()
       reset({ "aa", "bb", "cc", "dd" })
     end,
     keys = "Vjj<C-q>",
     check = function()
       check(#cursors() >= 2, "Visual <C-q> puts a cursor on each line: " .. show(cursors()))
+      check(mc.phase() == "place", "...and places")
     end,
   },
   {
     setup = function()
-      reset({ "aa", "bb", "cc", "dd" })
+      reset({ "foo x", "foo y", "bar", "foo z", "foo w" })
     end,
-    keys = "2<Space>mj",
+    keys = "<C-n><C-n><C-x>",
     check = function()
-      check(show(cursors()) == show({ { 1, 0 } }), "2<leader>mj leaves a cursor: " .. show(cursors()))
-      check(api.nvim_win_get_cursor(0)[1] == 3, "...and moves down 2")
-    end,
-  },
-  {
-    setup = function()
-      reset({ "foo x", "foo y", "bar", "foo z" })
-    end,
-    keys = "<Space>mn<Space>mn",
-    check = function()
-      check(show(cursors()) == show({ { 1, 0 }, { 2, 0 } }), "<leader>mn twice: " .. show(cursors()))
-      check(api.nvim_win_get_cursor(0)[1] == 4, "Main cursor on the third foo")
+      check(show(cursors()) == show({ { 1, 0 }, { 2, 0 } }), "<C-n> keeps matches: " .. show(cursors()))
+      check(api.nvim_win_get_cursor(0)[1] == 5, "<C-x> skipped the third foo")
     end,
   },
   {
     keys = "ciwbaz<Esc>",
     check = function()
-      check(show(lines()) == show({ "baz x", "baz y", "bar", "baz z" }), "ciw at every match: " .. show(lines()))
+      check(
+        show(lines()) == show({ "baz x", "baz y", "bar", "foo z", "baz w" }),
+        "ciw at the kept matches: " .. show(lines())
+      )
+    end,
+  },
+  {
+    setup = function()
+      reset({ "x-ab-1", "y-ab-2", "ab" })
+      api.nvim_win_set_cursor(0, { 1, 2 })
+    end,
+    keys = "vl<C-n>",
+    check = function()
+      check(show(cursors()) == show({ { 1, 2 } }), "Visual <C-n> keeps the selection's start: " .. show(cursors()))
+      check(show(api.nvim_win_get_cursor(0)) == show({ 2, 2 }), "...and jumps to the next 'ab'")
     end,
   },
   {
     setup = function()
       reset({ "foo x", "foo y", "bar", "foo z" })
+      vim.fn.setreg("/", "foo")
     end,
-    keys = "<Space>mA",
+    keys = "<Space>m/",
     check = function()
-      check(#cursors() >= 2, "<leader>mA: cursors on every match: " .. show(cursors()))
+      check(#cursors() >= 2, "<leader>m/: cursors on every search match: " .. show(cursors()))
+      check(mc.phase() == "place", "...placing")
     end,
   },
 }
@@ -167,7 +230,7 @@ api.nvim_exec_autocmds("User", { pattern = "VeryLazy" })
 require("lazy").load({ plugins = { "mcursor" } })
 vim.defer_fn(function()
   local esc = vim.fn.maparg("<Esc>", "n", false, true)
-  if not (esc.desc or ""):find("Clear multicursors") then
+  if not (esc.desc or ""):find("Multicursor: place", 1, true) then
     return fail("<Esc> is not wrapped: " .. show(esc.desc))
   end
   run(1)

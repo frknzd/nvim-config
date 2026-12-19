@@ -115,16 +115,36 @@ local ok, err = xpcall(function()
   assert(show(got) == show({ { 3, 1, 1 } }), "A float covers row 1: " .. show(got))
   api.nvim_win_close(float, true)
 
-  -- ── Sending (tmux + kitty) ────────────────────────────────────────────────
+  -- ── Highlights: MCursor follows the phase group ───────────────────────────
   vim.cmd("colorscheme groove")
-  tc.setup({ force = true, send = capture })
+  local group = "MCursorPlace"
+  local function phase_group()
+    return group
+  end
+  tc.setup({ force = false, send = capture, group = phase_group })
+  local function mcursor_bg()
+    return api.nvim_get_hl(0, { name = "MCursor", link = false }).bg
+  end
+  assert(mcursor_bg() == hex(c.mc_waiting), "Placing: silver")
+  group = "MCursorEdit"
+  tc.refresh_highlight()
+  assert(mcursor_bg() == hex(c.mc_active), "Editing: white")
+  vim.cmd("colorscheme groove")
+  assert(mcursor_bg() == hex(c.mc_active), "Kept across colorscheme reloads")
+
+  -- ── Sending (tmux + kitty) ────────────────────────────────────────────────
+  tc.setup({ force = true, send = capture, group = phase_group })
   assert(vim.tbl_isempty(api.nvim_get_hl(0, { name = "MCursor" })), "Active: the TUI must not paint blocks too")
   tc._state.tmux = { row = 2, col = 40, visible = true, in_mode = false, client_tty = "/dev/ttys004" }
   tc._state.sent = {}
   sent = {}
   tc.update(true)
-  local colours = "\27[>30;2:40:40:40 q\27[>40;2:255:255:255 q"
-  assert(sent[1] == tc.tmux_wrap(colours .. "\27[>29;2:3:41;2:5:41 q"), "Shifted by the pane, theme colours: " .. show(sent))
+  local edit = "\27[>30;2:40:40:40 q\27[>40;2:255:255:255 q"
+  assert(sent[1] == tc.tmux_wrap(edit .. "\27[>29;2:3:41;2:5:41 q"), "Shifted by the pane, edit colours: " .. show(sent))
+  group = "MCursorPlace"
+  sent = {}
+  tc.update(true)
+  assert(sent[1]:find("40;2:192:192:192 q", 1, true), "Placing colours: " .. show(sent))
 
   tc._state.tmux.visible = false
   sent = {}
@@ -142,7 +162,7 @@ local ok, err = xpcall(function()
   tc.update()
   assert(sent[1] == "\27[>0;2:3:41;2:5:41 q" and sent_tty[1] == "/dev/ttys004", "Copy-mode clear: " .. show(sent))
 
-  -- Clearing the cursors (<Esc>) clears the terminal's too.
+  -- Clearing the cursors clears the terminal's too.
   tc._state.tmux.visible, tc._state.tmux.in_mode = true, false
   tc.update(true)
   api.nvim_buf_clear_namespace(0, tc.ns, 0, -1)
@@ -150,23 +170,24 @@ local ok, err = xpcall(function()
   tc.update()
   assert(sent[1] == tc.tmux_wrap("\27[>0;2:3:41;2:5:41 q"), "Cleared with the cursors: " .. show(sent))
 
-  -- Colorscheme reloads keep MCursor blank while active; non-kitty clients get the theme's block.
+  -- Colorscheme reloads keep MCursor blank while active; non-kitty clients get the phase's block.
   vim.cmd("colorscheme groove")
   assert(vim.tbl_isempty(api.nvim_get_hl(0, { name = "MCursor" })), "Still blank after reload")
-  tc.setup({ force = false, send = capture })
-  local hl = api.nvim_get_hl(0, { name = "MCursor" })
-  assert(hl.bg == hex(c.mc_active) and hl.fg == hex(c.bg), "Fallback: theme's block " .. show(hl))
+  tc.setup({ force = false, send = capture, group = phase_group })
+  assert(mcursor_bg() == hex(c.mc_waiting), "Fallback: the phase's block")
 
-  -- ── Kitty shader colour stays in sync with the palette ────────────────────
+  -- ── Kitty shader colours stay in sync with the palette ────────────────────
   local pipeline = vim.fn.expand("~/.config/kitty/shaders/neon.pipeline")
   if vim.fn.filereadable(pipeline) == 1 then
     local text = table.concat(vim.fn.readfile(pipeline), "\n")
-    local r, g, b = text:match("var float3 MC_ACTIVE = float3%(([%d.]+), ([%d.]+), ([%d.]+)%)")
-    assert(r, "MC_ACTIVE missing from " .. pipeline)
-    for i, v in ipairs({ r, g, b }) do
-      local srgb = tonumber(c.mc_active:sub(2 + (i - 1) * 2, 3 + (i - 1) * 2), 16) / 255
-      local want = srgb <= 0.04045 and srgb / 12.92 or ((srgb + 0.055) / 1.055) ^ 2.4
-      assert(math.abs(tonumber(v) - want) < 1e-3, ("MC_ACTIVE[%d] = %s, palette wants %.4f"):format(i, v, want))
+    for name, key in pairs({ MC_ACTIVE = "mc_active", MC_WAITING = "mc_waiting" }) do
+      local r, g, b = text:match("var float3 " .. name .. " = float3%(([%d.]+), ([%d.]+), ([%d.]+)%)")
+      assert(r, name .. " missing from " .. pipeline)
+      for i, v in ipairs({ r, g, b }) do
+        local srgb = tonumber(c[key]:sub(2 + (i - 1) * 2, 3 + (i - 1) * 2), 16) / 255
+        local want = srgb <= 0.04045 and srgb / 12.92 or ((srgb + 0.055) / 1.055) ^ 2.4
+        assert(math.abs(tonumber(v) - want) < 1e-3, ("%s[%d] = %s, palette %s wants %.4f"):format(name, i, v, key, want))
+      end
     end
   end
 end, debug.traceback)

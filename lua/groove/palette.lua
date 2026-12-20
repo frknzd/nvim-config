@@ -1,9 +1,9 @@
 -- Groove: base, accents, tinted backgrounds, and semantic roles.
 local p = {
-  ["bg0"] = "#1d2021",
-  ["bg"] = "#282828",
-  ["bg1"] = "#32302f",
-  ["bg2"] = "#3c3836",
+  ["bg0"] = "#111314",
+  ["bg"] = "#181818",
+  ["bg1"] = "#22201f",
+  ["bg2"] = "#2c2826",
   ["bg3"] = "#504945",
   ["sel"] = "#504945",
   ["fg_faint"] = "#7c6f64",

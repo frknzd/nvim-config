@@ -110,6 +110,7 @@ return {
       },
     },
     opts = {
+      image = { enabled = true },
       styles = {
         input = { border = border("code") },
         notification = { border = border() },
@@ -269,5 +270,9 @@ return {
         },
       },
     },
+  },
+  {
+    "nvim-treesitter/nvim-treesitter",
+    opts = { ensure_installed = { "latex" } },
   },
 }

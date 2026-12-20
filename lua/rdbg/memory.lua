@@ -662,4 +662,34 @@ function Panel:render(ctx)
   self.view = nil
 end
 
+function Panel:write(ctx, offset, hex_text)
+  if not ctx or ctx.phase ~= "paused" or not ctx.session or ctx.session.closed then
+    return false, "Pause before writing memory"
+  end
+  if not (ctx.capabilities and ctx.capabilities.supportsWriteMemoryRequest) then
+    return false, "Adapter does not support memory writes"
+  end
+  if not self.ref then
+    return false, "Inspect a memory region first"
+  end
+  local clean_hex = (hex_text or ""):gsub("[%s_]+", ""):gsub("^0[xX]", "")
+  if clean_hex == "" or #clean_hex % 2 ~= 0 or clean_hex:find("[^%x]") then
+    return false, "Enter an even number of hex digits (e.g. 2a or de ad be ef)"
+  end
+  local bytes = {}
+  for i = 1, #clean_hex, 2 do
+    bytes[#bytes + 1] = string.char(tonumber(clean_hex:sub(i, i + 1), 16))
+  end
+  local data = vim.base64.encode(table.concat(bytes))
+  local off = (self.offset or 0) + (offset or 0)
+  self.session:request(ctx, "writeMemory", { memoryReference = self.ref, offset = off, data = data }, function(err)
+    if err then
+      vim.notify("Write memory failed: " .. (err.message or "error"), vim.log.levels.WARN, { title = "Debugger" })
+      return
+    end
+    self:inspect(self.session:context(), self.ref, self.offset or 0, self.expr)
+  end)
+  return true
+end
+
 return Panel

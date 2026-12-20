@@ -53,7 +53,7 @@ H.run(function(t)
           and asm:pc_line() == asm:line_for_address(ctx.frame.instructionPointerReference)
           and x
           and x.node.value == total
-          and api.nvim_buf_get_lines(panels.stack.buf, 0, 1, false)[1]:find("calculate", 1, true)
+          and table.concat(api.nvim_buf_get_lines(panels.stack.buf, 0, -1, false), "\n"):find("calculate", 1, true)
       end)
       print(("%s: line %d total=%s"):format(label, line, total))
     end

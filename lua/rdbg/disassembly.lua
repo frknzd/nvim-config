@@ -202,10 +202,18 @@ function Panel:attach(win)
   end
 end
 
--- splitasm's source-row palette: every instruction takes the tone of its
--- source line (hue from the line identity, weak/strong alternating by line
--- number), so the two assembly views look and read the same.
-local palette = {
+local function mix(c1, c2, t)
+  local r1, g1, b1 = c1:match("^#(%x%x)(%x%x)(%x%x)$")
+  local r2, g2, b2 = c2:match("^#(%x%x)(%x%x)(%x%x)$")
+  local function blend(a, b)
+    return math.floor(tonumber(a, 16) * (1 - t) + tonumber(b, 16) * t + 0.5)
+  end
+  return ("#%02x%02x%02x"):format(blend(r1, r2), blend(g1, g2), blend(b1, b2))
+end
+
+-- Source-row palette derived from Groove when available, so every instruction
+-- takes a subtle tone of its source line (weak/strong alternating by line number).
+local fallback_palette = {
   { weak = "#9b8bb0", strong = "#bdb0cd" },
   { weak = "#8ba2bf", strong = "#aec6de" },
   { weak = "#7baead", strong = "#9fd0cf" },
@@ -213,6 +221,20 @@ local palette = {
   { weak = "#b08a99", strong = "#d1afbc" },
   { weak = "#89ad91", strong = "#aed2b5" },
 }
+
+local function active_palette()
+  if vim.g.colors_name == "groove" then
+    local ok, gp = pcall(require, "groove.palette")
+    if ok then
+      return vim.tbl_map(function(color)
+        return { weak = mix(color, gp.fg_dim, 0.4), strong = color }
+      end, { gp.purple, gp.blue, gp.aqua, gp.yellow, gp.orange, gp.green }),
+        gp.bg,
+        gp.fg_bright
+    end
+  end
+  return fallback_palette, "#1a1a1a", "#f2f2f2"
+end
 
 local function hash(s)
   local h = 2166136261
@@ -231,19 +253,20 @@ local function darken(color)
   )
 end
 
-local function contrast(color)
+local function contrast(color, dark, light)
   local r, g, b = color:match("^#(%x%x)(%x%x)(%x%x)$")
   local y = 0.299 * tonumber(r, 16) + 0.587 * tonumber(g, 16) + 0.114 * tonumber(b, 16)
-  return y >= 140 and "#1a1a1a" or "#f2f2f2"
+  return y >= 140 and dark or light
 end
 
 -- Colorschemes clear highlights; (re)define as defaults on every display.
 local function define_row_groups()
+  local palette, dark, light = active_palette()
   for i, entry in ipairs(palette) do
     for tone, color in pairs({ Weak = entry.weak, Strong = entry.strong }) do
       api.nvim_set_hl(0, ("RdbgAsmRow%d%s"):format(i, tone), { fg = color, default = true })
       api.nvim_set_hl(0, ("RdbgAsmRow%d%sNumber"):format(i, tone), {
-        fg = contrast(color),
+        fg = contrast(color, dark, light),
         bg = darken(color),
         default = true,
       })
@@ -252,7 +275,7 @@ local function define_row_groups()
 end
 
 local function row_group(location)
-  local i = hash(("%s:%d"):format(location.path, location.line)) % #palette + 1
+  local i = hash(("%s:%d"):format(location.path, location.line)) % #fallback_palette + 1
   local name = ("RdbgAsmRow%d%s"):format(i, location.line % 2 == 0 and "Strong" or "Weak")
   return name, name .. "Number"
 end

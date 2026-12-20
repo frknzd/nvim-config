@@ -232,17 +232,27 @@ local function step_hint(ctx, view, room)
   if ctx.phase ~= "paused" or not ctx.session or ctx.session.closed or not ctx.session.stopped_thread_id then
     return ""
   end
-  local hint = "[F10/F11: line] "
+  local hint = "F10/F11: line "
   if view == "assembly" then
     if not (ctx.capabilities and ctx.capabilities.supportsSteppingGranularity) then
       return ""
     end
-    hint = "[F10/F11: instruction]"
+    hint = "F10/F11: instruction "
     if #hint > room then
-      hint = "[F10/F11: insn]"
+      hint = "F10/F11: insn "
     end
   end
   return #hint <= room and hint or ""
+end
+
+local function style_win(win, view)
+  local wh = "WinSeparator:RdbgSeparator"
+  if view and view ~= "source" and view ~= "assembly" then
+    wh = "Normal:NormalFloat,NormalNC:NormalFloat,CursorLine:RdbgCursorLine," .. wh
+  end
+  if vim.wo[win].winhighlight ~= wh then
+    vim.wo[win].winhighlight = wh
+  end
 end
 
 function Layout:_bars()
@@ -261,7 +271,7 @@ function Layout:_bars()
       local hl = view == selected and "RdbgTabActive" or "RdbgTabInactive"
       local index = vim.fn.index(views, view) + 1
       local marker = view == selected and "▎" or " "
-      return ("%%#%s#%%%d@v:lua.%s@%s%s %%T%%*"):format(hl, index, self.callback, marker, label(view))
+      return ("%%#%s#%%%d@v:lua.%s@%s%s %%T%%#RdbgTabInactive#"):format(hl, index, self.callback, marker, label(view))
     end
     local bar, used = "", 0
     for _, view in ipairs(group.tabs) do
@@ -323,7 +333,8 @@ function Layout:_bars()
     if info ~= "" and fits(info) then
       pill = "%=%#RdbgStatus# " .. escape(info) .. " %*"
     end
-    bar = bar .. hint .. pill
+    bar = bar .. (hint ~= "" and ("%#RdbgHint# " .. hint .. "%#RdbgTabInactive#") or "") .. pill
+    style_win(win, selected)
     if vim.wo[win].winbar ~= bar then
       vim.wo[win].winbar = bar
       changed = true
@@ -439,8 +450,8 @@ end
 
 local function separators()
   vim.opt_local.fillchars:append({
-    vert = "│", horiz = "─", horizup = "─", horizdown = "─",
-    vertleft = "│", vertright = "│", verthoriz = "│", eob = " ",
+    vert = "│", horiz = "─", horizup = "┴", horizdown = "┬",
+    vertleft = "┤", vertright = "├", verthoriz = "┼", eob = " ",
   })
 end
 
@@ -806,6 +817,7 @@ function M.new(opts)
   on("BufWinEnter", function()
     if self:active() then
       separators()
+      style_win(api.nvim_get_current_win(), self:active())
     end
   end)
   on("SafeState", function()

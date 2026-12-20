@@ -147,7 +147,7 @@ local ok, err = xpcall(function()
   group = "MCursorEdit"
   sent = {}
   tc.update(true)
-  assert(sent[1] == tc.clear_all .. "\27[>30;2:40:40:40 q\27[>40;2:255:255:255 q\27[>29;2:1:1;2:3:1 q", "Direct: " .. show(sent))
+  assert(sent[1] == tc.clear_all .. "\27[>30;2:24:24:24 q\27[>40;2:255:255:255 q\27[>29;2:1:1;2:3:1 q", "Direct: " .. show(sent))
   sent = {}
   tc.update()
   assert(#sent == 0, "Unchanged: nothing sent")
@@ -190,7 +190,7 @@ local ok, err = xpcall(function()
   tc._state.sent = {}
   sent = {}
   tc.update(true)
-  local edit = "\27[>30;2:40:40:40 q\27[>40;2:255:255:255 q"
+  local edit = "\27[>30;2:24:24:24 q\27[>40;2:255:255:255 q"
   assert(sent[1] == tc.tmux_wrap(edit .. "\27[>29;2:3:41;2:5:41 q"), "Shifted by the pane, edit colours: " .. show(sent))
   group = "MCursorPlace"
   sent = {}

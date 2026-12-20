@@ -161,7 +161,7 @@ H.run(function()
     return result
   end
   H.eq({ { "RdbgHeader", shown()[1] } }, hl(1))
-  H.eq({ { "RdbgPC", "●" } }, hl(2))
+  H.eq({ { "RdbgBreakpointEnabled", "●" } }, hl(2))
   H.eq({ row = 2, col = 0 }, { row = panel:row(2).line, col = panel:row(2).checkbox_col })
   H.eq(#"☑", panel:row(2).checkbox_end)
   assert(panel:enable(panel:row(2)))

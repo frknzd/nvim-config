@@ -441,4 +441,28 @@ function Panel:expand(row)
   return self:open(row)
 end
 
+function Panel:yank()
+  local ctx = self.session:context()
+  if ctx.phase ~= "paused" or not ctx.thread_id then
+    return false, "Pause before copying stack trace"
+  end
+  local _, stacks = cache(self, ctx)
+  local frames = stacks[ctx.thread_id] or self.loaded[ctx.thread_id]
+  if not frames or #frames == 0 then
+    return false, "No stack frames available"
+  end
+  local out = {}
+  for i, frame in ipairs(frames) do
+    local loc = ""
+    if frame.source and (frame.source.path or frame.source.name) then
+      loc = " (" .. (frame.source.path or frame.source.name) .. (frame.line and (":" .. frame.line) or "") .. ")"
+    end
+    out[#out + 1] = ("#%d %s%s"):format(i - 1, frame.name or "<frame>", loc)
+  end
+  local text = table.concat(out, "\n")
+  vim.fn.setreg('"', text)
+  vim.fn.setreg("+", text)
+  return true
+end
+
 return Panel

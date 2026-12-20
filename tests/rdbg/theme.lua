@@ -17,8 +17,8 @@ end
 local function styles()
   local groups = {}
   for _, name in ipairs({
-    "TabActive", "TabInactive", "Source", "PC", "Changed", "Type", "Selected",
-    "BreakpointDisabled", "BreakpointPending", "BreakpointRejected", "Exit", "Error",
+    "TabActive", "TabInactive", "Hint", "Source", "PC", "Changed", "Type", "Selected",
+    "BreakpointEnabled", "BreakpointDisabled", "BreakpointPending", "BreakpointRejected", "Exit", "Error",
     "FrameSelected", "Dim", "Header", "Status",
   }) do
     local group = hl("Rdbg" .. name)
@@ -31,10 +31,12 @@ local function styles()
       assert((fg + 0.05) / (bg + 0.05) >= 4.5, name .. " text contrast")
     end
   end
-  assert(groups.TabActive.underline and groups.TabActive.bold and not groups.TabInactive.bold)
+  assert(groups.TabActive.bg and groups.TabInactive.bg and groups.TabActive.bg ~= groups.TabInactive.bg)
+  assert(not groups.TabActive.underline and not groups.TabActive.bold and not groups.TabInactive.bold)
   assert(groups.PC.bg and groups.Selected.bg and groups.PC.bg ~= groups.Selected.bg)
   assert(groups.Changed.bold and groups.Type.italic)
-  assert(groups.Header.bold and groups.Header.underline and groups.Status.bg)
+  assert(not groups.Header.bold and not groups.Header.underline and groups.Status.bg)
+  assert(groups.PC.bg == hl("DapStoppedLine").bg)
   assert(groups.PC.fg ~= groups.FrameSelected.fg and groups.PC.fg ~= groups.Changed.fg)
   assert(groups.BreakpointDisabled.strikethrough and groups.BreakpointPending.italic)
   assert(groups.BreakpointRejected.underline and groups.Error.bold and groups.Exit.italic)

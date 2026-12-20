@@ -54,11 +54,13 @@ local global = {
   { "<leader>dD", "breakpoint.clear", "Clear All Breakpoints" },
   { "<leader>dc", "continue", "Run/Continue" },
   { "<leader>dt", "terminate", "Terminate" },
+  { "<leader>dR", "restart", "Restart" },
   { "<leader>db", "breakpoint.toggle", "Toggle Breakpoint" },
   { "<leader>dO", "step_over", "Step Over" },
   { "<leader>di", "step_into", "Step Into" },
   { "<leader>do", "step_out", "Step Out" },
   { "<leader>dC", "run_to_cursor", "Run to Cursor" },
+  { "<leader>dJ", "goto_target", "Jump to Line (Set Next Statement)" },
   -- New: <leader>dp is LazyVim's profiler group (dpp/dph/dps), so not used.
   { "<leader>dm", "palette", "Debug Commands" },
   { "<leader>d.", "return_to_pc", "Return to Execution Point" },
@@ -88,27 +90,31 @@ local local_keys = {
     { "[a", "assembly.prev" }, { "]a", "assembly.next" },
     { "[s", "assembly.source.prev" }, { "]s", "assembly.source.next" },
   },
-  locals = vim.list_extend(vim.deepcopy(tree), { { "B", "breakpoint.data" } }),
+  locals = vim.list_extend(vim.deepcopy(tree), { { "B", "breakpoint.data" }, { "f", "locals.filter" } }),
   registers = tree,
   memory = {
     { "[m", "memory.previous" },
     { "]m", "memory.next" },
     { "a", "memory.goto" },
     { "f", "memory.format" },
+    { "w", "memory.write" },
   },
   watch = vim.list_extend(vim.deepcopy(tree), {
     { "B", "breakpoint.data" },
     { "i", "watch.add" },
     { "e", "watch.edit" },
     { "d", "watch.delete" },
+    { "f", "locals.filter" },
   }),
-  stack = { { "<CR>", "row.open" }, { "l", "row.expand" } },
+  stack = { { "<CR>", "row.open" }, { "l", "row.expand" }, { "y", "stack.yank" } },
   threads = { { "<CR>", "row.open" } },
   breakpoints = {
     { "<CR>", "row.open" },
     { "t", "breakpoint.enable" },
     { "d", "breakpoint.delete" },
     { "e", "breakpoint.edit" },
+    { "X", "breakpoint.exception" },
+    { "F", "breakpoint.function" },
   },
   output = {}, -- `i` added for the log buffer only; terminals keep native `i`
   repl = {},
@@ -144,11 +150,16 @@ vim.list_extend(M.ids, {
   "row.collapse",
   "row.set",
   "row.yank",
+  "restart",
+  "stack.yank",
+  "locals.filter",
   "memory.inspect",
   "memory.previous",
   "memory.next",
   "memory.goto",
   "memory.format",
+  "memory.write",
+  "goto_target",
   "watch.add",
   "watch.edit",
   "watch.delete",
@@ -156,6 +167,8 @@ vim.list_extend(M.ids, {
   "breakpoint.delete",
   "breakpoint.edit",
   "breakpoint.data",
+  "breakpoint.exception",
+  "breakpoint.function",
 })
 
 local labels = {
@@ -602,6 +615,66 @@ function Keys:register()
   end)
   row("row.yank", "Copy value", "copy", tree_views, "yank")
   add({
+    id = "restart",
+    label = "Restart session",
+    hint = "restart",
+    enabled = function(ctx)
+      if not ctx.session or ctx.session.closed or ctx.phase == "idle" or ctx.phase == "disconnected" then
+        return false, "No active debug session"
+      end
+      if ctx.capabilities and ctx.capabilities.supportsRestartRequest == false then
+        return false, "Adapter does not support restart"
+      end
+      return true
+    end,
+    run = function()
+      local ok, dap = pcall(require, "dap")
+      if not ok or type(dap.restart) ~= "function" then
+        return false, "Adapter restart is unavailable"
+      end
+      dap.restart()
+    end,
+  })
+  add({
+    id = "stack.yank",
+    label = "Copy stack trace",
+    hint = "copy stack",
+    enabled = function(ctx)
+      local p = panel("stack")
+      if not p or type(p.yank) ~= "function" then
+        return false, "Call Stack is unavailable"
+      end
+      if ctx.phase ~= "paused" or not ctx.thread_id then
+        return false, "Pause before copying stack trace"
+      end
+      return true
+    end,
+    run = function()
+      return panel("stack"):yank()
+    end,
+  })
+  add({
+    id = "locals.filter",
+    label = "Filter variables",
+    hint = "filter",
+    enabled = function(_, t)
+      local p = t.panel
+      if not p or type(p.set_filter) ~= "function" then
+        return false, "Filter is only available in Locals and Watch"
+      end
+      return true
+    end,
+    run = function(_, t)
+      local p = t.panel
+      vim.ui.input({ prompt = "Filter (empty clears): ", default = p.filter or "" }, function(text)
+        if text == nil or self.disposed then
+          return
+        end
+        p:set_filter(text)
+      end)
+    end,
+  })
+  add({
     id = "memory.inspect",
     label = "Inspect memory",
     hint = "memory",
@@ -761,6 +834,135 @@ function Keys:register()
     end)
   end
   add(data)
+  add({
+    id = "memory.write",
+    label = "Write memory bytes",
+    hint = "write",
+    enabled = function(ctx)
+      local p = panel("memory")
+      if not p or type(p.write) ~= "function" then
+        return false, "Memory is unavailable"
+      end
+      if ctx.phase ~= "paused" or not ctx.session or ctx.session.closed then
+        return false, "Pause before writing memory"
+      end
+      if not (ctx.capabilities and ctx.capabilities.supportsWriteMemoryRequest) then
+        return false, "Adapter does not support memory writes"
+      end
+      if not p.ref then
+        return false, "Inspect a memory region first"
+      end
+      return true
+    end,
+    run = function(_, t)
+      local p = panel("memory")
+      local row_offset = t.row and t.row.data and t.row.data.offset or 0
+      vim.ui.input({ prompt = ("Write hex bytes at +0x%x: "):format(row_offset) }, function(text)
+        if text == nil or self.disposed then
+          return
+        end
+        local ok, reason = p:write(self.session:context(), row_offset, text)
+        if not ok then
+          self.notify(reason, vim.log.levels.WARN)
+        end
+      end)
+    end,
+  })
+  add({
+    id = "goto_target",
+    label = "Jump to line (set next statement)",
+    hint = "jump pc",
+    enabled = function(ctx, t)
+      if ctx.phase ~= "paused" or not ctx.session or ctx.session.closed or not ctx.thread_id then
+        return false, "Pause before jumping to a line"
+      end
+      if not (ctx.capabilities and ctx.capabilities.supportsGotoTargetsRequest) then
+        return false, "Adapter does not support jump to line"
+      end
+      if not t.source then
+        return false, "Place the cursor on a source line"
+      end
+      return true
+    end,
+    run = function(ctx, t)
+      self.session:request(ctx, "gotoTargets", {
+        source = { path = t.source.path },
+        line = t.source.line,
+      }, function(err, body)
+        if err or not body or not body.targets or #body.targets == 0 then
+          self.notify("Cannot jump to line: " .. (err and err.message or "no target"), vim.log.levels.WARN)
+          return
+        end
+        local function jump(target)
+          if not target or self.disposed then
+            return
+          end
+          local cur = self.session:context()
+          self.session:request(cur, "goto", { threadId = cur.thread_id, targetId = target.id }, function(gerr)
+            if gerr then
+              self.notify("Jump failed: " .. (gerr.message or "error"), vim.log.levels.WARN)
+            end
+          end)
+        end
+        if #body.targets == 1 then
+          jump(body.targets[1])
+        else
+          vim.ui.select(body.targets, {
+            prompt = "Jump to target",
+            format_item = function(item)
+              return item.label or ("line " .. tostring(item.line))
+            end,
+          }, jump)
+        end
+      end)
+    end,
+  })
+  add({
+    id = "breakpoint.exception",
+    label = "Toggle exception breakpoint filter",
+    hint = "exceptions",
+    enabled = function()
+      local bp = panel("breakpoints")
+      if not bp or type(bp.exception_filters) ~= "function" then
+        return false, "Breakpoints are unavailable"
+      end
+      local filters, reason = bp:exception_filters()
+      return filters ~= nil, reason
+    end,
+    run = function()
+      return panel("breakpoints"):toggle_exception_filter()
+    end,
+  })
+  add({
+    id = "breakpoint.function",
+    label = "Add function breakpoint",
+    hint = "fn break",
+    enabled = function(ctx)
+      local bp = panel("breakpoints")
+      if not bp or type(bp.add_function_breakpoint) ~= "function" then
+        return false, "Breakpoints are unavailable"
+      end
+      if not ctx.session or ctx.session.closed then
+        return false, "Start a debug session first"
+      end
+      if not (ctx.capabilities and ctx.capabilities.supportsFunctionBreakpoints) then
+        return false, "Adapter does not support function breakpoints"
+      end
+      return true
+    end,
+    run = function()
+      local bp = panel("breakpoints")
+      vim.ui.input({ prompt = "Function name: " }, function(text)
+        if text == nil or self.disposed then
+          return
+        end
+        local ok, reason = bp:add_function_breakpoint(text)
+        if not ok then
+          self.notify(reason, vim.log.levels.WARN)
+        end
+      end)
+    end,
+  })
 end
 
 function Keys:_rhs(id, mode)

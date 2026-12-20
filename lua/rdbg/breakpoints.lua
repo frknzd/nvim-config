@@ -295,7 +295,7 @@ local function status(item, run)
   elseif item.state and item.state.verified == false then
     return "unverified", "RdbgBreakpointRejected"
   end
-  return "enabled", "RdbgPC"
+  return "enabled", "RdbgBreakpointEnabled"
 end
 
 local ACCESS = { read = "read", write = "write", readWrite = "read/write" }
@@ -390,6 +390,20 @@ local function change(self, row, action)
   end
   if row.watchpoint then
     return data_replace(self, row.id, action)
+  end
+  if row.fn_name then
+    if action == "delete" then
+      for i, fn in ipairs(self.fn_bps or {}) do
+        if fn.name == row.fn_name then
+          table.remove(self.fn_bps, i)
+          break
+        end
+      end
+      self:sync_function_breakpoints()
+      self.refresh()
+      return true
+    end
+    return false, "Function breakpoints only support deletion"
   end
   if row.address then
     return replace(self, row.address, action)
@@ -543,6 +557,110 @@ function Panel:edit_source(buf, line)
       end,
     }, ask)
   end
+  return true
+end
+
+function Panel:exception_filters()
+  local ctx = self.session:context()
+  local caps = ctx.capabilities or {}
+  local filters = caps.exceptionBreakpointFilters or {}
+  if not ctx.session or ctx.session.closed or #filters == 0 then
+    return nil, "Adapter does not advertise exception breakpoint filters"
+  end
+  local active = self.exception_selected[ctx.session]
+  if not active then
+    active = {}
+    for _, f in ipairs(filters) do
+      if f.default then
+        active[f.filter] = true
+      end
+    end
+    self.exception_selected[ctx.session] = active
+  end
+  return filters, active
+end
+
+function Panel:toggle_exception_filter()
+  local ctx = self.session:context()
+  local filters, active = self:exception_filters()
+  if not filters then
+    return false, active
+  end
+  local function apply(choice)
+    if not choice or self.disposed then
+      return
+    end
+    active[choice.filter] = not active[choice.filter]
+    local list = {}
+    for _, f in ipairs(filters) do
+      if active[f.filter] then
+        list[#list + 1] = f.filter
+      end
+    end
+    local s = ctx.session
+    if s and not s.closed then
+      pcall(s.request, s, "setExceptionBreakpoints", { filters = list }, function(err)
+        if err then
+          self.notify("Exception breakpoints: " .. (err.message or "failed"), vim.log.levels.WARN)
+        end
+        self.refresh()
+      end)
+    end
+    self.refresh()
+  end
+  if #filters == 1 then
+    apply(filters[1])
+  else
+    vim.ui.select(filters, {
+      prompt = "Toggle exception filter",
+      format_item = function(f)
+        return (active[f.filter] and "☑ " or "☐ ") .. (f.label or f.filter)
+      end,
+    }, apply)
+  end
+  return true
+end
+
+function Panel:sync_function_breakpoints()
+  local ctx = self.session:context()
+  local s = ctx.session
+  if not s or s.closed or not (ctx.capabilities and ctx.capabilities.supportsFunctionBreakpoints) then
+    return false
+  end
+  local req = {}
+  for _, item in ipairs(self.fn_bps or {}) do
+    req[#req + 1] = { name = item.name }
+  end
+  pcall(s.request, s, "setFunctionBreakpoints", { breakpoints = req }, function(err)
+    if err then
+      self.notify("Function breakpoints: " .. (err.message or "failed"), vim.log.levels.WARN)
+    end
+    self.refresh()
+  end)
+  return true
+end
+
+function Panel:add_function_breakpoint(name)
+  name = vim.trim(name or "")
+  if name == "" then
+    return false, "Enter a function name"
+  end
+  local ctx = self.session:context()
+  if not ctx.session or ctx.session.closed then
+    return false, "Start a debug session first"
+  end
+  if not (ctx.capabilities and ctx.capabilities.supportsFunctionBreakpoints) then
+    return false, "Adapter does not support function breakpoints"
+  end
+  self.fn_bps = self.fn_bps or {}
+  for _, item in ipairs(self.fn_bps) do
+    if item.name == name then
+      return true
+    end
+  end
+  self.fn_bps[#self.fn_bps + 1] = { name = name }
+  self:sync_function_breakpoints()
+  self.refresh()
   return true
 end
 
@@ -758,10 +876,88 @@ function Panel:render()
   if data and data.error then
     error_line("Data breakpoint update failed: " .. data.error .. " (retry action)")
   end
+  for _, item in ipairs(self.fn_bps or {}) do
+    local n = #lines + 1
+    lines[n] = "fn " .. item.name
+    marks[#marks + 1] = { line = n, col = 0, end_col = 2, group = "RdbgDim" }
+    by_line[n] = { id = "fn:" .. item.name, line = n, fn_name = item.name, data = item }
+  end
   if #lines == 0 then
     lines[1] = "No breakpoints (F9 to add)"
   end
   self.rows = by_line
+  local ctx = self.session:context()
+  if self.persist ~= false and ctx.root and ctx.root ~= self.store_root then
+    self.store_root = ctx.root
+    local Store = require("rdbg.bp_store")
+    local store, saved = Store.new(ctx.root)
+    self.store = store
+    if #saved > 0 and #sources(self) == 0 and vim.tbl_isempty(self.disabled) then
+      for _, entry in ipairs(saved) do
+        if vim.fn.filereadable(entry.path) == 1 then
+          local buf = vim.fn.bufadd(entry.path)
+          vim.fn.bufload(buf)
+          if entry.enabled == false then
+            local copy = {
+              buf = buf,
+              line = entry.line,
+              condition = entry.condition,
+              hitCondition = entry.hitCondition,
+              logMessage = entry.logMessage,
+              disabled = true,
+              mark = api.nvim_buf_set_extmark(buf, self.ns, math.max(0, entry.line - 1), 0, {}),
+            }
+            self.disabled[copy] = true
+          else
+            self.bp.set({
+              condition = entry.condition,
+              hitCondition = entry.hitCondition,
+              logMessage = entry.logMessage,
+            }, buf, entry.line)
+          end
+        end
+      end
+      sources(self)
+    end
+  end
+  if self.store and not temporary(self) then
+    local dump = {}
+    for _, item in ipairs(sources(self)) do
+      local path = api.nvim_buf_get_name(item.buf)
+      if path ~= "" then
+        dump[#dump + 1] = {
+          path = path,
+          line = item.line,
+          condition = item.condition,
+          hitCondition = item.hitCondition,
+          logMessage = item.logMessage,
+          enabled = true,
+        }
+      end
+    end
+    for item in pairs(self.disabled) do
+      if api.nvim_buf_is_valid(item.buf) then
+        local path = api.nvim_buf_get_name(item.buf)
+        if path ~= "" then
+          local pos = item.mark and api.nvim_buf_get_extmark_by_id(item.buf, self.ns, item.mark, {})
+          local line = pos and pos[1] and (pos[1] + 1) or item.line
+          dump[#dump + 1] = {
+            path = path,
+            line = line,
+            condition = item.condition,
+            hitCondition = item.hitCondition,
+            logMessage = item.logMessage,
+            enabled = false,
+          }
+        end
+      end
+    end
+    local key = vim.json.encode(dump)
+    if key ~= self.saved_key then
+      self.saved_key = key
+      self.store:save(dump)
+    end
+  end
   vim.bo[self.buf].modifiable = true
   api.nvim_buf_set_lines(self.buf, 0, -1, false, lines)
   vim.bo[self.buf].modifiable = false
@@ -820,6 +1016,9 @@ function M.new(opts)
     serial = 0,
     runs = setmetatable({}, { __mode = "k" }),
     data_runs = setmetatable({}, { __mode = "k" }),
+    exception_selected = setmetatable({}, { __mode = "k" }),
+    fn_bps = {},
+    persist = opts.persist,
   }, Panel)
   local function listen(event, fn)
     local listeners = self.dap.listeners.after[event]

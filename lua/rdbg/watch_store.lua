@@ -53,7 +53,7 @@ function Store.new(root)
   self.path = self.dir .. "/" .. vim.fn.sha256(root) .. ".json"
   local ok, expressions = pcall(load, self)
   if not ok then
-    self.error = "Invalid watch file; repair and reload: " .. self.path
+    self.error = "Invalid watch file; repair and reload: " .. self.path .. " (" .. tostring(expressions) .. ")"
     return self, {}
   end
   return self, expressions

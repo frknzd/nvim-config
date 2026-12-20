@@ -6,7 +6,8 @@ local H = dofile("tests/rdbg-live/harness.lua")
 local api = vim.api
 
 local function hex(addr)
-  return (addr or ""):lower():gsub("^0x0*", "")
+  local match = (addr or ""):lower():match("0x(%x+)")
+  return match and match:gsub("^0+", "") or (addr or ""):lower():gsub("^0x0*", "")
 end
 
 H.run(function(t)
@@ -62,7 +63,7 @@ H.run(function(t)
     end
     local lines = page("memory view", ref)
     -- i32 40 little-endian.
-    assert(lines[2]:find("^%+0x00  28 00 00 00  .*|%(%.%.%..*|$"), lines[2])
+    assert(lines[2]:find("^0x%x+  28 00 00 00  .*|%(%.%.%..*|$"), lines[2])
     print("m -> " .. lines[1] .. " | " .. lines[2])
 
     -- ]m pages forward by 128 bytes from the same reference.

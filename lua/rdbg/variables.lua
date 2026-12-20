@@ -257,7 +257,19 @@ function Panel:render(ctx)
     load(self, ctx)
   end
   -- Keep the previous snapshot while waiting, without advancing its diff baseline.
-  local rows = self.tree:render(self.win, self.nodes, self.ready and ctx or { phase = "running" })
+  local visible = self.nodes
+  if self.filter and self.filter ~= "" then
+    local needle = self.filter:lower()
+    visible = {}
+    for _, node in ipairs(self.nodes) do
+      local name = (node.name or ""):lower()
+      local value = (tostring(node.value or "")):lower()
+      if name:find(needle, 1, true) or value:find(needle, 1, true) then
+        visible[#visible + 1] = node
+      end
+    end
+  end
+  local rows = self.tree:render(self.win, visible, self.ready and ctx or { phase = "running" })
   if self.ready then
     for _, row in ipairs(rows) do
       local node = row.node
@@ -279,6 +291,12 @@ end
 -- Column-aware: the Registers grid has several rows (cells) per line.
 function Panel:row_at(line, col)
   return self.tree:row_at(line, col)
+end
+
+function Panel:set_filter(query)
+  self.filter = query and query ~= "" and query or nil
+  self.refresh()
+  return true
 end
 
 function Panel:yank(row)

@@ -735,23 +735,27 @@ hl.RenderMarkdownHint = { fg = c.module }
 hl.RenderMarkdownWarn = { fg = c.type }
 hl.RenderMarkdownError = { fg = c.error }
 
--- rdbg: compact tabs and contextual footer hints.
-hl.RdbgTabActive = { fg = c.focus, bg = c.bg1, bold = true, underline = true }
+-- rdbg: match Groove's neutral chrome (bg0/bg1/bg2) and focus/info roles.
+hl.RdbgTabActive = { fg = c.focus, bg = c.bg2 }
 hl.RdbgTabInactive = { fg = c.fg_muted, bg = c.bg0 }
+hl.RdbgHint = { fg = c.fg_dim, bg = c.bg0 }
 hl.RdbgSource = { bg = c.bg1 }
-hl.RdbgPC = { fg = c.yellow, bg = c.yellow_bg, bold = true }
+hl.RdbgSeparator = { fg = c.info, bg = c.bg }
+hl.RdbgCursorLine = { bg = c.bg2 }
+hl.RdbgPC = { fg = c.info, bg = c.info_bg, bold = true }
 hl.RdbgFrameSelected = { fg = c.green, bg = c.green_bg, bold = true }
 hl.RdbgDim = { fg = c.fg_muted }
-hl.RdbgHeader = { fg = c.fg_sub, bold = true, underline = true }
-hl.RdbgStatus = { fg = c.yellow, bg = c.yellow_bg, bold = true }
-hl.RdbgSelected = { fg = c.focus, bg = c.bg2, bold = true }
+hl.RdbgHeader = { fg = c.fg_sub }
+hl.RdbgStatus = { fg = c.focus, bg = c.bg2 }
+hl.RdbgSelected = { fg = c.fg_bright, bg = c.bg2 }
 hl.RdbgChanged = { fg = c.orange, bg = c.red_bg, bold = true }
 hl.RdbgType = { fg = c.fg_muted, italic = true }
+hl.RdbgBreakpointEnabled = { fg = c.error }
 hl.RdbgBreakpointDisabled = { fg = c.fg_muted, strikethrough = true }
 hl.RdbgBreakpointPending = { fg = c.warning, italic = true }
 hl.RdbgBreakpointRejected = { fg = c.error, underline = true }
 hl.RdbgExit = { fg = c.info, italic = true }
-hl.RdbgError = { fg = c.error, bg = c.red_bg, bold = true }
+hl.RdbgError = { fg = c.ansi[10], bg = c.red_bg, bold = true }
 
 -- nvim-dap / virtual text
 hl.DapStoppedLine = { bg = c.info_bg }

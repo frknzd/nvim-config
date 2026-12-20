@@ -8,6 +8,7 @@ return {
       require("rdbg").setup()
       -- js-debug needs __workspaceFolder/outFiles for pre-launch TS breakpoints.
       require("rdbg.jsdebug").install()
+      require("config.clojure_dap").setup()
     end,
     keys = function(_, keys)
       for _, spec in ipairs(require("rdbg").keys()) do

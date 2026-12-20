@@ -19,6 +19,7 @@ run clojure-completion nvim --headless --clean -l tests/clojure-completion.lua
 run clojure-definition nvim --headless --clean -l tests/clojure-definition.lua
 run structural-editing nvim --headless --clean -l tests/structural-editing.lua
 run neon nvim --headless --clean -l tests/neon.lua
+run review nvim --headless --clean -l tests/review.lua
 # Async (native multicursor cascades run from the main loop): the test quits by itself.
 run mcursor nvim --headless "+luafile tests/mcursor.lua"
 for t in tests/rdbg/*.lua; do

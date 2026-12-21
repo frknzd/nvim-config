@@ -41,6 +41,10 @@ local ok, err = xpcall(function()
   assert(vim.tbl_contains(cmd, "c++-header"), "C++ headers are parsed as C++")
   assert(cpp.build_command(header) == nil, "Headers are not buildable")
 
+  vim.fn.writefile({}, dir .. "/.clangd")
+  assert(not cpp.is_scratch(buffer(dir .. "/src/a.c", "c")), ".clangd projects keep their own flags")
+  vim.fn.delete(dir .. "/.clangd")
+
   vim.fn.mkdir(dir .. "/proj", "p")
   vim.fn.writefile({}, dir .. "/proj/compile_flags.txt")
   assert(not cpp.is_scratch(buffer(dir .. "/proj/src/a.cpp", "cpp")), "Project flags win over scratch flags")

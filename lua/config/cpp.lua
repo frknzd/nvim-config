@@ -1,6 +1,6 @@
 -- C/C++ toolchain selection, single-file build/run/debug, and matching clangd flags.
 --
--- Files outside a project (no compile_commands.json / compile_flags.txt found upward) are
+-- Files outside a project (no clangd configuration or compile flags found upward) are
 -- "scratch" files. For those, clangd is told the exact command that <leader>cx uses, via its
 -- `compilationDatabaseChanges` setting, so diagnostics match the selected compiler and standard.
 -- `--query-driver` (see plugins/cpp.lua) lets clangd read GCC's libstdc++ include paths.
@@ -140,7 +140,7 @@ function M.compile_command(buf)
   return cmd
 end
 
-local project_markers = { "compile_commands.json", "compile_flags.txt", "build/compile_commands.json" }
+local project_markers = { ".clangd", "compile_commands.json", "compile_flags.txt", "build/compile_commands.json" }
 
 function M.is_scratch(buf)
   local file = vim.api.nvim_buf_get_name(buf)

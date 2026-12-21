@@ -25,6 +25,26 @@ local ok, err = xpcall(function()
   -- Pure helpers.
   local lines = ocular.layer_lines({ { 0, 2, 1 }, { 1, 1, 0 }, { 5, 5, 2 } })
   assert(lines[0] == 1 and lines[1] == 0 and lines[2] == 1 and lines[5] == 2 and lines[3] == nil)
+  local lens = require("ocular.lens")
+  local rel = { [2] = 0, [3] = 1, [7] = 2, [8] = 1 }
+  local gaps = lens.gaps(rel, 10, 2)
+  assert(vim.deep_equal(gaps, { { 0, 1 }, { 4, 6 } }), vim.inspect(gaps)) -- row 9 alone stays
+  assert(vim.deep_equal(lens.gaps(rel, 10, 3), { { 4, 6 } }), "min_lines")
+  assert(vim.deep_equal(lens.gaps({}, 5, 2), { { 0, 4 } }), "all unrelated")
+  local nr = ocular.next_related
+  assert(nr(rel, 0, 1, 10) == 2 and nr(rel, 2, 1, 10) == 7 and nr(rel, 3, 1, 10) == 7, "]r")
+  assert(nr(rel, 7, 1, 10) == nil and nr(rel, 9, 1, 10) == nil, "]r at the end")
+  assert(nr(rel, 8, -1, 10) == 2 and nr(rel, 5, -1, 10) == 2 and nr(rel, 9, -1, 10) == 7, "[r")
+  assert(nr(rel, 3, -1, 10) == nil, "[r at the start")
+  local S = require("ocular.symbols")
+  local list = {
+    { kind = 5, name = "C", sr = 0, er = 9, sel_row = 0, sel_sc = 6, sel_ec = 7 },
+    { kind = 6, name = "m", sr = 2, er = 4, sel_row = 2, sel_sc = 4, sel_ec = 5 },
+    { kind = 13, name = "v", sr = 6, er = 6, sel_row = 6, sel_sc = 4, sel_ec = 5 },
+  }
+  assert(S.scope_at(list, 3) == list[2] and S.scope_at(list, 6) == list[1], "scope_at: smallest")
+  assert(S.scope_at(list, 10) == nil, "scope_at: outside")
+  assert(S.declared_at(list, 2, 4) == list[2] and S.declared_at(list, 2, 9) == nil, "declared_at")
   local a = api.nvim_get_hl(0, { name = ocular.dim_group(0xffffff, 0.3) }).fg
   local b = api.nvim_get_hl(0, { name = ocular.dim_group(0xffffff, 0.7) }).fg
   assert(a > b, "More dimming is darker")
@@ -105,6 +125,17 @@ local ok, err = xpcall(function()
 
   expect_layers({ [11] = 0, [13] = 0, [0] = 1, [1] = 1, [8] = 1, [10] = 1, [16] = 1, [14] = 2 }, { 4, 5, 6 }, 0)
 
+  -- ]r / [r hop between related blocks (Point 0..3, helper..caller 8..17) over unrelated 4..7.
+  assert(vim.fn.maparg("]r", "n", false, true).buffer == 1, "]r is mapped while ocular is on")
+  ocular.jump_related(-1)
+  assert(api.nvim_win_get_cursor(0)[1] == 1, "[r jumps back over the unrelated code")
+  ocular.jump_related(1)
+  assert(api.nvim_win_get_cursor(0)[1] == 9, "]r jumps forward over it")
+  ocular.jump_related(1)
+  assert(api.nvim_win_get_cursor(0)[1] == 9, "]r stays put on the last block")
+  api.nvim_win_set_cursor(0, { 13, 4 })
+  ocular.refresh()
+
   -- Lens: unrelated rows 4..7 (global count + unrelated()) fold into one line; related code stays.
   local before = { vim.wo.foldmethod, vim.wo.foldexpr, vim.wo.foldlevel, vim.wo.foldtext }
   ocular.set_lens(true)
@@ -170,6 +201,7 @@ local ok, err = xpcall(function()
   local after = { vim.wo.foldmethod, vim.wo.foldexpr, vim.wo.foldlevel, vim.wo.foldtext }
   assert(vim.deep_equal(before, after), vim.inspect({ before, after }))
   assert(vim.fn.maparg("]u", "n", false, true).buffer == nil, "lens keys are removed")
+  assert(vim.fn.maparg("]r", "n", false, true).buffer == 1, "]r stays while ocular is on")
   api.nvim_win_set_cursor(0, { 13, 4 })
   ocular.refresh()
 
@@ -235,6 +267,13 @@ local ok, err = xpcall(function()
   assert(vim.fn.foldclosed(14) == -1, "closing namespace line stays visible")
   assert(vim.fn.foldclosed(1) == -1, "opening namespace line stays visible")
   assert(vim.fn.foldclosed(2) ~= -1 and vim.fn.foldclosed(11) ~= -1, "unrelated functions fold")
+  local vis = require("ocular.lens").visible(api.nvim_get_current_win(), 0, 13)
+  assert(vim.deep_equal(vis, { { 0, 0 }, { 7, 9 }, { 13, 13 } }), "visible rows: " .. vim.inspect(vis))
+  -- ]r from the focus skips the folded c() to the closing namespace line.
+  ocular.jump_related(1)
+  assert(api.nvim_win_get_cursor(0)[1] == 14, "]r over a folded gap")
+  assert(vim.fn.foldclosed(11) ~= -1, "jumping over a gap leaves it folded")
+  api.nvim_win_set_cursor(0, { 9, 2 })
   ocular.set_lens(false)
 
   vim.cmd("redraw!") -- exercise the decoration provider
@@ -242,6 +281,7 @@ local ok, err = xpcall(function()
   -- Fade out: layers are gone at once, the dimming eases back to fully lit, then the view is freed.
   ocular.set_enabled(false)
   assert(ocular.layers() == nil)
+  assert(vim.fn.maparg("]r", "n", false, true).buffer == nil, "]r is removed with ocular")
   assert(ocular.amounts() ~= nil, "still fading out")
   assert(
     vim.wait(1000, function()

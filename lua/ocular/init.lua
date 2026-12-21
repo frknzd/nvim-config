@@ -38,7 +38,7 @@ local augroup = api.nvim_create_augroup("ocular", { clear = true })
 local FAR = 3
 local enabled = false
 local lensing = false -- fold unrelated code too (ocular.lens)
-local map_keys, unmap_keys -- lens keys, defined with the lens helpers below
+local map_keys, unmap_keys -- buffer-local keys, defined with the lens helpers below
 local views = {} ---@type table<integer, table> win -> { buf, tick, key, lines }
 local frames = {} ---@type table<integer, table> win -> per-redraw capture rows
 local timer = assert(vim.uv.new_timer())
@@ -260,8 +260,8 @@ local function show(win, view, lines)
   views[win] = view
   if lensing then
     lens.apply(win, view.buf, lines)
-    map_keys(view.buf)
   end
+  map_keys(view.buf)
   animate()
 end
 
@@ -303,14 +303,19 @@ local function update(win, force)
     return clear(win)
   end
   local key = table.concat({ buf, ix.tick, anchor.sr, anchor.er, anchor.name }, ":")
+  local btick = api.nvim_buf_get_changedtick(buf)
+  if live and not force and old.key == key and old.gen == ix.gen and old.btick == btick then
+    old.focus_row = anchor.sel_row -- same anchor, same answers: the layers can't have changed
+    return
+  end
   local ranges, wanted = relate(ix, anchor)
   index.prioritize(ix, wanted) -- idempotent; covers relations that appeared since the last update
   local lines = M.layer_lines(ranges)
   if live and vim.deep_equal(old.lines, lines) then
-    old.tick, old.key, old.focus_row = ix.tick, key, anchor.sel_row
+    old.tick, old.key, old.focus_row, old.gen, old.btick = ix.tick, key, anchor.sel_row, ix.gen, btick
     return
   end
-  show(win, { buf = buf, tick = ix.tick, key = key, focus_row = anchor.sel_row }, lines)
+  show(win, { buf = buf, tick = ix.tick, key = key, focus_row = anchor.sel_row, gen = ix.gen, btick = btick }, lines)
 end
 
 local function schedule()
@@ -447,10 +452,17 @@ local function on_win(_, win, buf, top, bot)
   end
   -- Animation frames redraw an unchanged buffer: reuse its colours. Any other redraw recomputes,
   -- since semantic tokens and other highlights can change without the text changing.
-  local key = table.concat({ buf, api.nvim_buf_get_changedtick(buf), top, bot }, ":")
+  local key = table.concat({ buf, api.nvim_buf_get_changedtick(buf), top, bot, lens.version(win) }, ":")
   local f = frames[win]
   if not (animating and f and f.key == key) then
-    f = { key = key, rows = colours(buf, top, bot) }
+    -- Only rows on screen: under the lens, [top, bot] spans whole folded gaps.
+    local rows = {}
+    for _, seg in ipairs(lens.visible(win, top, bot)) do
+      for row, runs in pairs(colours(buf, seg[1], seg[2])) do
+        rows[row] = runs
+      end
+    end
+    f = { key = key, rows = rows }
     frames[win] = f
   end
   f.view = view
@@ -614,7 +626,7 @@ function M.set_lens(value)
     update(api.nvim_get_current_win())
   else
     lens.restore_all()
-    unmap_keys()
+    unmap_keys(true)
   end
 end
 
@@ -657,14 +669,70 @@ function M.jump_gap(dir)
   end
 end
 
--- Lens keys, buffer-local while a buffer is lensed: <CR> focuses peeked code (plain <CR>
--- elsewhere), ]u / [u hop between folded gaps.
-local mapped = {} ---@type table<integer, true>
-map_keys = function(buf)
-  if mapped[buf] then
+--- First row of the next (dir = 1) or previous (dir = -1) related block from `row`: a run of
+--- related rows (any layer but unrelated), skipping the block the cursor is in. Nil when none.
+--- Exposed for tests.
+function M.next_related(lines, row, dir, line_count)
+  local r = row
+  while lines[r] ~= nil do -- out of the current block
+    r = r + dir
+  end
+  while r >= 0 and r < line_count and lines[r] == nil do -- over the unrelated code
+    r = r + dir
+  end
+  if r < 0 or r >= line_count then
+    return nil
+  end
+  while dir < 0 and lines[r - 1] ~= nil do -- back to the block's first row
+    r = r - 1
+  end
+  return r
+end
+
+--- Jump `count` related blocks forward (1) or back (-1), skipping unrelated (dimmed or folded)
+--- code. Lands on the block's first non-blank and leaves a jumplist entry.
+function M.jump_related(dir, count)
+  local win = api.nvim_get_current_win()
+  local view = views[win]
+  if not view or view.closing or view.buf ~= api.nvim_win_get_buf(win) then
     return
   end
-  mapped[buf] = true
+  local n = api.nvim_buf_line_count(view.buf)
+  local row = api.nvim_win_get_cursor(win)[1] - 1
+  local target
+  for _ = 1, count or 1 do
+    local r = M.next_related(view.lines, target or row, dir, n)
+    if not r then
+      break
+    end
+    target = r
+  end
+  if target then
+    vim.cmd("normal! m'")
+    api.nvim_win_set_cursor(win, { target + 1, 0 })
+    vim.cmd("normal! ^")
+    follow_cursor()
+  end
+end
+
+-- Buffer-local keys while ocular shows a buffer: ]r / [r hop between related blocks. Under the
+-- lens also: <CR> focuses peeked code (plain <CR> elsewhere), ]u / [u hop between folded gaps.
+local mapped = {} ---@type table<integer, true>
+local lens_mapped = {} ---@type table<integer, true>
+map_keys = function(buf)
+  if not mapped[buf] then
+    mapped[buf] = true
+    vim.keymap.set("n", "]r", function()
+      M.jump_related(1, vim.v.count1)
+    end, { buffer = buf, desc = "Ocular: next related block" })
+    vim.keymap.set("n", "[r", function()
+      M.jump_related(-1, vim.v.count1)
+    end, { buffer = buf, desc = "Ocular: previous related block" })
+  end
+  if not lensing or lens_mapped[buf] then
+    return
+  end
+  lens_mapped[buf] = true
   vim.keymap.set("n", "<CR>", function()
     local win = api.nvim_get_current_win()
     if lensing and lens.peeking(win, api.nvim_win_get_cursor(win)[1] - 1) then
@@ -681,15 +749,23 @@ map_keys = function(buf)
   end, { buffer = buf, desc = "Ocular: previous unrelated gap" })
 end
 
-unmap_keys = function()
-  for buf in pairs(mapped) do
-    if api.nvim_buf_is_valid(buf) then
-      for _, lhs in ipairs({ "<CR>", "]u", "[u" }) do
-        pcall(vim.keymap.del, "n", lhs, { buffer = buf })
+--- Remove the lens keys, and with `lens_only` false the ]r / [r keys too.
+unmap_keys = function(lens_only)
+  local function del(set, lhs_list)
+    for buf in pairs(set) do
+      if api.nvim_buf_is_valid(buf) then
+        for _, lhs in ipairs(lhs_list) do
+          pcall(vim.keymap.del, "n", lhs, { buffer = buf })
+        end
       end
     end
   end
-  mapped = {}
+  del(lens_mapped, { "<CR>", "]u", "[u" })
+  lens_mapped = {}
+  if not lens_only then
+    del(mapped, { "]r", "[r" })
+    mapped = {}
+  end
 end
 
 function M.setup(opts)

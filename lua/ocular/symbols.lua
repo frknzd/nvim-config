@@ -152,29 +152,57 @@ function M.pick_anchor(list, row)
   return best[1] or best[2] or best[3]
 end
 
+-- Lookup tables built lazily per symbol list (lists are replaced, never mutated), so queries stay
+-- cheap on files with thousands of symbols.
+local by_sel_row = setmetatable({}, { __mode = "k" }) ---@type table<table, table<integer, table[]>>
+local scope_rows = setmetatable({}, { __mode = "k" }) ---@type table<table, table<integer, table>>
+
 --- The symbol whose name sits at (row, col), if any.
 function M.declared_at(list, row, col)
-  for _, node in ipairs(list) do
-    if node.sel_row == row and col >= node.sel_sc and col <= (node.sel_ec or math.huge) then
+  local rows = by_sel_row[list]
+  if not rows then
+    rows = {}
+    for _, node in ipairs(list) do
+      local at = rows[node.sel_row] or {}
+      rows[node.sel_row] = at
+      at[#at + 1] = node
+    end
+    by_sel_row[list] = rows
+  end
+  for _, node in ipairs(rows[row] or {}) do
+    if col >= node.sel_sc and col <= (node.sel_ec or math.huge) then
       return node
     end
   end
 end
 
---- Smallest function or type around `row`.
+--- Smallest function or type around `row` (the first in list order among equals).
 function M.scope_at(list, row)
-  local best
-  for _, node in ipairs(list) do
-    if
-      (M.FUNC[node.kind] or M.TYPE[node.kind])
-      and node.sr <= row
-      and row <= node.er
-      and (not best or node.er - node.sr < best.er - best.sr)
-    then
-      best = node
+  local rows = scope_rows[list]
+  if not rows then
+    -- Paint each scope's rows, largest first, so the smallest one around a row wins.
+    local scopes = {}
+    for i, node in ipairs(list) do
+      if M.FUNC[node.kind] or M.TYPE[node.kind] then
+        scopes[#scopes + 1] = { node, i }
+      end
     end
+    table.sort(scopes, function(a, b)
+      local sa, sb = a[1].er - a[1].sr, b[1].er - b[1].sr
+      if sa ~= sb then
+        return sa > sb
+      end
+      return a[2] > b[2]
+    end)
+    rows = {}
+    for _, s in ipairs(scopes) do
+      for r = s[1].sr, s[1].er do
+        rows[r] = s[1]
+      end
+    end
+    scope_rows[list] = rows
   end
-  return best
+  return rows[row]
 end
 
 return M

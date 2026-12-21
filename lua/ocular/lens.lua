@@ -1,9 +1,10 @@
 -- ocular.lens: fold away unrelated code so related pieces sit next to each other.
 --
--- Rows ocular puts in the unrelated layer are folded (runs of at least `min_lines`), using a
--- window-local expression fold. The window's own fold options are saved on the first fold and put
--- back exactly when the lens is lifted, so the user's folding (LSP/tree-sitter folds, foldlevel)
--- returns untouched.
+-- Rows ocular puts in the unrelated layer are folded (runs of at least `min_lines`) with manual
+-- folds: one fold per gap, created in a single batch. Nothing is evaluated per line, so the cost
+-- scales with the number of gaps, not the size of the file. The window's own fold options are saved
+-- on the first fold and put back exactly when the lens is lifted, so the user's folding
+-- (LSP/tree-sitter folds, foldlevel) returns untouched.
 --
 -- Peeking: when the cursor enters a folded gap, just that gap opens in place (still dimmed) and the
 -- focus stays put; it folds again once the cursor leaves. ocular decides when to re-focus.
@@ -14,33 +15,50 @@ M.config = {
 }
 
 local api = vim.api
-local OPTS = { "foldmethod", "foldexpr", "foldtext", "foldlevel", "foldenable", "foldminlines" }
----@type table<integer, table> win -> { buf, base = { [row] = true }, fold, peek = { s, e }?, saved }
+local OPTS = { "foldmethod", "foldtext", "foldlevel", "foldenable", "foldminlines" }
+---@type table<integer, table> win -> { buf, saved, gaps = { {s, e} }, built, peek = i?, version }
 local state = {}
 
---- Rows to fold for a row -> layer map (rows absent from `lines` are unrelated). Exposed for tests.
-function M.fold_rows(lines, line_count, min_lines)
-  local fold, start = {}, nil
-  for row = 0, line_count do
-    local hidden = row < line_count and lines[row] == nil
-    if hidden and not start then
-      start = row
-    elseif not hidden and start then
-      if row - start >= min_lines then
-        for r = start, row - 1 do
-          fold[r] = true
-        end
-      end
-      start = nil
+--- Unrelated gaps for a row -> layer map (rows absent from `lines` are unrelated): sorted
+--- { s, e } row ranges of at least `min_lines` rows. Exposed for tests.
+function M.gaps(lines, line_count, min_lines)
+  local rows = {}
+  for row in pairs(lines) do
+    if row >= 0 and row < line_count then
+      rows[#rows + 1] = row
     end
   end
-  return fold
+  table.sort(rows)
+  local gaps, prev = {}, -1
+  rows[#rows + 1] = line_count -- sentinel: the gap after the last related row
+  for _, row in ipairs(rows) do
+    if row - prev - 1 >= min_lines then
+      gaps[#gaps + 1] = { prev + 1, row - 1 }
+    end
+    prev = row
+  end
+  return gaps
 end
 
---- 'foldexpr' for lensed windows (evaluated with the folded window current).
-function M.foldexpr(lnum)
-  local st = state[api.nvim_get_current_win()]
-  return st and st.buf == api.nvim_get_current_buf() and st.fold[lnum - 1] and "1" or "0"
+--- Index of the first gap starting after `row` (#gaps + 1 when none).
+local function first_after(gaps, row)
+  local lo, hi = 1, #gaps + 1
+  while lo < hi do
+    local mid = math.floor((lo + hi) / 2)
+    if gaps[mid][1] > row then
+      hi = mid
+    else
+      lo = mid + 1
+    end
+  end
+  return lo
+end
+
+--- Index of the gap containing `row`, or nil.
+local function find(st, row)
+  local i = first_after(st.gaps, row) - 1
+  local g = st.gaps[i]
+  return g and row <= g[2] and i or nil
 end
 
 --- 'foldtext' for lensed windows.
@@ -49,36 +67,31 @@ function M.foldtext()
   return ("    ··· %d unrelated line%s"):format(n, n == 1 and "" or "s")
 end
 
---- The folded gap (base fold run) around `row`: s, e — or nil.
-local function gap_at(st, row)
-  if not st.base[row] then
-    return nil
+--- Recreate every fold of `win` from `st.gaps` (one batch), the peeked gap left open.
+local function build(win, st)
+  local cmds = { "silent! normal! zE" }
+  for _, g in ipairs(st.gaps) do
+    cmds[#cmds + 1] = ("silent! %d,%dfold"):format(g[1] + 1, g[2] + 1)
   end
-  local s, e = row, row
-  while st.base[s - 1] do
-    s = s - 1
+  local peek = st.gaps[st.peek or 0]
+  if peek then
+    cmds[#cmds + 1] = ("silent! %dfoldopen"):format(peek[1] + 1)
   end
-  while st.base[e + 1] do
-    e = e + 1
-  end
-  return s, e
+  api.nvim_win_call(win, function()
+    api.nvim_exec2(table.concat(cmds, "\n"), {})
+  end)
+  st.version = st.version + 1
 end
 
---- Recompute the effective folds (base minus the peeked gap) and refold if they changed.
-local function sync(win, st)
-  local fold = {}
-  for row in pairs(st.base) do
-    if not (st.peek and row >= st.peek[1] and row <= st.peek[2]) then
-      fold[row] = true
-    end
+--- Open (`open`) or close the gap `i` in place.
+local function toggle(win, st, i, open)
+  local g = st.gaps[i]
+  if g then
+    api.nvim_win_call(win, function()
+      vim.cmd(("silent! %d%s"):format(g[1] + 1, open and "foldopen" or "foldclose"))
+    end)
+    st.version = st.version + 1
   end
-  if st.fold and vim.deep_equal(st.fold, fold) then
-    return
-  end
-  st.fold = fold
-  api.nvim_win_call(win, function()
-    vim.cmd("silent! normal! zx")
-  end)
 end
 
 --- Fold `win` to `lines` (row -> layer, from ocular). Keeps a peeked gap open if it still exists.
@@ -93,37 +106,42 @@ function M.apply(win, buf, lines)
     for _, name in ipairs(OPTS) do
       saved[name] = vim.wo[win][name]
     end
-    st = { buf = buf, saved = saved }
+    st = { buf = buf, saved = saved, gaps = {}, version = 0 }
     state[win] = st
     local wo = vim.wo[win]
-    wo.foldmethod = "expr"
-    wo.foldexpr = "v:lua.require'ocular.lens'.foldexpr(v:lnum)"
+    wo.foldmethod = "manual"
     wo.foldtext = "v:lua.require'ocular.lens'.foldtext()"
     wo.foldminlines = 0
     wo.foldenable = true
     wo.foldlevel = 0
   end
-  st.base = M.fold_rows(lines, api.nvim_buf_line_count(buf), M.config.min_lines)
-  if st.peek then
-    local s, e = gap_at(st, st.peek[1])
-    st.peek = s and { s, e } or nil
+  local gaps = M.gaps(lines, api.nvim_buf_line_count(buf), M.config.min_lines)
+  local peeked = st.gaps[st.peek or 0]
+  -- Manual folds follow edits by themselves; rebuild only when the layers move the gaps.
+  if st.built and vim.deep_equal(st.gaps, gaps) then
+    return
   end
-  sync(win, st)
+  st.gaps, st.built = gaps, true
+  -- Keep the peeked gap open; a gap that now closes over the cursor opens too (like `zv`).
+  local row = api.nvim_win_get_cursor(win)[1] - 1
+  st.peek = (peeked and find(st, peeked[1])) or find(st, row)
+  build(win, st)
 end
 
---- Lift the lens from `win`: original fold options, folds recomputed.
+--- Lift the lens from `win`: original fold options (setting them recomputes the user's folds and
+--- re-applies their foldlevel).
 function M.restore(win)
   local st = state[win]
   state[win] = nil
   if not st or not api.nvim_win_is_valid(win) then
     return
   end
+  api.nvim_win_call(win, function()
+    vim.cmd("silent! normal! zE")
+  end)
   for _, name in ipairs(OPTS) do
     vim.wo[win][name] = st.saved[name]
   end
-  api.nvim_win_call(win, function()
-    vim.cmd("silent! normal! zx")
-  end)
 end
 
 function M.restore_all()
@@ -144,38 +162,71 @@ function M.forget(win)
   state[win] = nil
 end
 
+--- Changes whenever the folds of `win` change (for render caches).
+function M.version(win)
+  return state[win] and state[win].version or 0
+end
+
 --- Whether `row` is inside a folded gap (open or not).
 function M.in_gap(win, row)
   local st = state[win]
-  return st ~= nil and st.base[row] == true
+  return st ~= nil and find(st, row) ~= nil
 end
 
 --- Whether `row` is inside the gap currently peeked open.
 function M.peeking(win, row)
   local st = state[win]
-  return st ~= nil and st.peek ~= nil and row >= st.peek[1] and row <= st.peek[2]
+  return st ~= nil and st.peek ~= nil and find(st, row) == st.peek
 end
 
 --- Open the gap around `row` in place (closing any other peeked gap).
 function M.peek(win, row)
   local st = state[win]
-  if not st then
+  local i = st and find(st, row)
+  if not i or i == st.peek then
     return
   end
-  local s, e = gap_at(st, row)
-  if s then
-    st.peek = { s, e }
-    sync(win, st)
+  if st.peek then
+    toggle(win, st, st.peek, false)
   end
+  st.peek = i
+  toggle(win, st, i, true)
 end
 
 --- Close the peeked gap again.
 function M.unpeek(win)
   local st = state[win]
   if st and st.peek then
+    toggle(win, st, st.peek, false)
     st.peek = nil
-    sync(win, st)
   end
+end
+
+--- Rows of [top, bot] not hidden inside a closed gap: list of { s, e } segments. A closed gap
+--- shows as its fold line only, so none of its rows are listed.
+function M.visible(win, top, bot)
+  local st = state[win]
+  if not st then
+    return { { top, bot } }
+  end
+  local out, row = {}, top
+  local i = math.max(first_after(st.gaps, top) - 1, 1)
+  while row <= bot do
+    local g = st.gaps[i]
+    while g and (g[2] < row or i == st.peek) do
+      i = i + 1
+      g = st.gaps[i]
+    end
+    if not g or g[1] > bot then
+      out[#out + 1] = { row, bot }
+      break
+    end
+    if g[1] > row then
+      out[#out + 1] = { row, g[1] - 1 }
+    end
+    row, i = g[2] + 1, i + 1
+  end
+  return out
 end
 
 --- First row of the next (dir = 1) or previous (dir = -1) gap from `row`, skipping the gap the
@@ -185,15 +236,15 @@ function M.next_gap(win, row, dir)
   if not st then
     return nil
   end
-  local s, e = gap_at(st, row)
-  local r = dir > 0 and (e or row) + 1 or (s or row) - 1
-  local last = api.nvim_buf_line_count(st.buf) - 1
-  while r >= 0 and r <= last do
-    if st.base[r] then
-      return (gap_at(st, r))
+  local i = first_after(st.gaps, row)
+  if dir < 0 then
+    i = i - 1
+    if find(st, row) == i then
+      i = i - 1
     end
-    r = r + dir
   end
+  local g = st.gaps[i]
+  return g and g[1]
 end
 
 return M

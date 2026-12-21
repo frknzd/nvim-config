@@ -11,13 +11,15 @@
 -- Requests are staggered: at most `per_tick` background lookups every `interval` ms, only after the
 -- user has been idle for `idle_ms`, nearest the cursor first. Urgent lookups (what the current
 -- anchor needs) skip the idle wait.
+--
+-- `ix.gen` counts changes to the symbols and answers, so callers can cache what they derive.
 local S = require("ocular.symbols")
 local M = {}
 
 M.config = {
   idle_ms = 300, -- background lookups wait for this much input silence
   interval = 25, -- ms between scheduler ticks
-  per_tick = 1, -- background lookups started per tick
+  per_tick = 4, -- background lookups started per tick (still capped by max_inflight)
   max_inflight = 4, -- concurrent definition requests across all buffers
   retries = 2, -- per occurrence, on LSP errors
 }
@@ -172,6 +174,7 @@ local function apply_symbols(ix, list, tick)
     return math.abs(ix.occ[a].row - row) < math.abs(ix.occ[b].row - row)
   end)
   ix.queue = queue
+  ix.gen = ix.gen + 1
   M.on_change(buf)
 end
 
@@ -272,6 +275,7 @@ local function resolve(ix, id)
     local changed = o.target ~= target
     o.target, o.stale, o.tries = target, nil, nil
     if changed then
+      ix.gen = ix.gen + 1
       M.on_change(buf)
     end
   end, buf)
@@ -342,7 +346,7 @@ function M.ensure(buf)
   if not client(buf, "textDocument/documentSymbol") then
     return nil
   end
-  ix = { buf = buf, names = {}, decl = {}, occ = {}, by_word = {}, queue = {}, urgent = {}, inflight = 0 }
+  ix = { buf = buf, names = {}, decl = {}, occ = {}, by_word = {}, queue = {}, urgent = {}, inflight = 0, gen = 0 }
   indexes[buf] = ix
   api.nvim_buf_attach(buf, false, {
     on_lines = function(_, b, _, first, _, new_last)

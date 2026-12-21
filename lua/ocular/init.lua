@@ -1,16 +1,18 @@
 -- ocular: dim code by how related it is to the scope under the cursor.
 --
--- The anchor is the innermost function/method (else type, else any non-namespace symbol) around the
--- cursor, from LSP textDocument/documentSymbol, so it works for any language server. Relations come
--- only from the background reference index (ocular.index: every occurrence resolved with
--- textDocument/definition), never from name matching, so a same-named but unrelated symbol is
--- never lit. Every line gets a layer:
+-- The anchor is the innermost function/method around the cursor, else the innermost other
+-- non-namespace symbol (a field or enum value anchors itself), from LSP textDocument/documentSymbol,
+-- so it works for any language server. Relations come only from the background reference index
+-- (ocular.index: every occurrence resolved with textDocument/definition), never from name matching,
+-- so a same-named but unrelated symbol is never lit. Every line gets a layer:
 --   0 anchor      the anchor's whole range                                     (full colour)
---   1 direct      in-file symbols the anchor uses, lines that use the anchor, headers of the
---                 anchor's enclosing scopes
---   2 indirect    in-file symbols the direct ones use, functions around the anchor's uses, the rest
---                 of an enclosing type, headers of related members' types
---   3 unrelated   everything else
+--   1 direct      in-file symbols the anchor uses, lines that use the anchor, headers and closing
+--                 lines of the anchor's enclosing scopes, the access label above it
+--   2 indirect    in-file symbols the direct ones use, code around the anchor's uses, the data
+--                 members of an enclosing type, headers of related symbols' scopes
+--   3 unrelated   everything else (e.g. sibling methods that neither use nor are used by it)
+-- Namespaces are lit by their ends only, and types larger than `small_type` by their ends and data
+-- members, so a `ns::` qualifier or a `Type&` parameter doesn't light up everything inside them.
 -- Dimmed lines keep their hues: each tree-sitter capture's colour is mixed toward the background
 -- by `config.dim[layer + 1]` (OKLab), so syntax stays readable while fading with distance.
 local S = require("ocular.symbols")
@@ -29,6 +31,8 @@ M.config = {
   fade = 25, -- ms time constant of the dimming animation (~95% there after 3x); 0 = instant
   priority = 5000, -- above every highlight it re-colours (tree-sitter, semantic tokens, plugins)
   index = {}, -- overrides for ocular.index.config
+  small_type = 12, -- related types up to this many lines light up whole; larger ones show their
+  -- header, closing line and data members (methods light up only when related themselves)
   lens = {}, -- overrides for ocular.lens.config
 }
 
@@ -107,29 +111,126 @@ function M.layer_lines(ranges)
   return lines
 end
 
+-- Access labels (`public:`, `private slots:`, Ruby's bare `private`) between a type's members.
+local LABEL = { "^%s*[%a_][%w_ ]*:%s*$", "^%s*private%s*$", "^%s*protected%s*$", "^%s*public%s*$" }
+
+local function is_label(text)
+  if text:find("::", 1, true) or text:find("^%s*case[%s(]") or text:find("^%s*default%s*:") then
+    return false
+  end
+  for _, pat in ipairs(LABEL) do
+    if text:find(pat) then
+      return true
+    end
+  end
+  return false
+end
+
+local labels = setmetatable({}, { __mode = "k" }) ---@type table<table, table<table, integer[]>>
+
+--- Sorted rows of `T`'s access labels: lines between its members (never inside one) that read
+--- like `public:`. Cached per symbol list.
+local function label_rows(ix, T)
+  local per = labels[ix.list] or {}
+  labels[ix.list] = per
+  if per[T] then
+    return per[T]
+  end
+  local covered = {}
+  for _, c in ipairs(S.children(ix.list, T)) do
+    for r = c.sr, c.er do
+      covered[r] = true
+    end
+  end
+  local rows = {}
+  local text = api.nvim_buf_get_lines(ix.buf, T.sel_row + 1, math.max(T.sel_row + 1, T.er), false)
+  for i, line in ipairs(text) do
+    local r = T.sel_row + i
+    if not covered[r] and is_label(line) then
+      rows[#rows + 1] = r
+    end
+  end
+  per[T] = rows
+  return rows
+end
+
 --- Layer ranges for `anchor` from the index; also returns the occurrences worth resolving first.
 local function relate(ix, anchor)
   local ranges, wanted = {}, {}
+  local list = ix.list
   local function add(sr, er, layer)
     ranges[#ranges + 1] = { sr, er, layer }
+  end
+  local function header(node, layer)
+    add(node.sr, math.max(node.sr, node.sel_row), layer)
+    add(node.er, node.er, layer)
+  end
+  --- The access label a type member sits under (the closest one above it, if any).
+  local function label(node, layer)
+    local T = node.parent
+    if not T or not S.TYPE[T.kind] then
+      return
+    end
+    local best
+    for _, r in ipairs(label_rows(ix, T)) do
+      if r >= node.sr then
+        break
+      end
+      best = r
+    end
+    if best then
+      add(best, best, layer)
+    end
   end
   -- Enclosing scopes keep both ends: the header (through the name) and the closing line, so the
   -- structure (`namespace x {` ... `} // namespace x`) stays readable around folded code.
   local function headers(node, layer)
     local up = node.parent
     while up do
-      add(up.sr, math.max(up.sr, up.sel_row), layer)
-      add(up.er, up.er, layer)
+      header(up, layer)
+      label(up, layer)
       up = up.parent
+    end
+  end
+  --- A type's shape: its data members (fields, enum values), with their access labels.
+  local function shape(T, layer)
+    for _, c in ipairs(S.children(list, T)) do
+      if S.DATA[c.kind] then
+        add(c.sr, c.er, layer)
+        label(c, layer)
+      end
+    end
+  end
+  local function small(T)
+    return T.er - T.sr + 1 <= M.config.small_type
+  end
+  --- Light a related symbol: a namespace by its ends only, a large type by its ends and (one layer
+  --- further) its shape, since methods light up on their own when used; anything else whole.
+  local function light(node, layer)
+    if S.NAMESPACE[node.kind] then
+      header(node, layer)
+    elseif S.TYPE[node.kind] and not small(node) then
+      header(node, layer)
+      label(node, layer)
+      shape(node, math.min(layer + 1, 2))
+    else
+      add(node.sr, node.er, layer)
+      label(node, layer)
     end
   end
 
   add(anchor.sr, anchor.er, 0)
+  label(anchor, 1)
   headers(anchor, 1)
+  -- Enclosing types show their shape; small ones stay whole.
   local up = anchor.parent
   while up do
     if S.TYPE[up.kind] then
-      add(up.sr, up.er, 2)
+      if small(up) then
+        add(up.sr, up.er, 2)
+      else
+        shape(up, 2)
+      end
     end
     up = up.parent
   end
@@ -151,24 +252,30 @@ local function relate(ix, anchor)
 
   local direct = uses(anchor)
   for _, node in ipairs(direct) do
-    add(node.sr, node.er, 1)
+    light(node, 1)
     headers(node, 2)
   end
   for _, node in ipairs(direct) do
-    for _, second in ipairs(uses(node)) do
-      add(second.sr, second.er, 2)
+    -- A namespace or large type is lit by its ends: what's inside it is not used by the anchor.
+    if not (S.NAMESPACE[node.kind] or (S.TYPE[node.kind] and not small(node))) then
+      for _, second in ipairs(uses(node)) do
+        light(second, 2)
+        headers(second, 2)
+      end
     end
   end
 
-  -- Uses of the anchor elsewhere: the line is direct, the scope around it indirect.
+  -- Uses of the anchor elsewhere: the line is direct, the code around it (the function, or the
+  -- member declaration at type level) indirect.
   local named = index.named(ix, anchor.name)
   vim.list_extend(wanted, named)
   for _, h in ipairs(named) do
     if (h.row < anchor.sr or h.row > anchor.er) and index.target(ix, h.occ) == anchor then
       add(h.row, h.row, 1)
-      local scope = S.scope_at(ix.list, h.row)
+      local scope = S.innermost(list, h.row)
       if scope and not S.contains(scope, anchor) then
-        add(scope.sr, scope.er, 2)
+        light(scope, 2)
+        headers(scope, 2)
       end
     end
   end
@@ -288,13 +395,14 @@ local function update(win, force)
     return -- symbols still on their way; ocular.index calls back
   end
   local old = views[win]
-  local row = api.nvim_win_get_cursor(win)[1] - 1
+  local cursor = api.nvim_win_get_cursor(win)
+  local row, col = cursor[1] - 1, cursor[2]
   local live = old and not old.closing and old.buf == buf
   if lensing and live and not force and old.lines[row] == nil and old.focus_row then
     -- Lens: wandering through unrelated code (peeking) keeps the focus; <CR> or an edit moves it.
-    row = old.focus_row
+    row, col = old.focus_row, old.focus_col
   end
-  local anchor = S.pick_anchor(ix.list, row)
+  local anchor = S.pick_anchor(ix.list, row, col)
   if not anchor then
     -- Between symbols: keep the last view while it still describes this buffer.
     if old and old.buf == buf and old.tick == ix.tick and not old.closing then
@@ -305,17 +413,26 @@ local function update(win, force)
   local key = table.concat({ buf, ix.tick, anchor.sr, anchor.er, anchor.name }, ":")
   local btick = api.nvim_buf_get_changedtick(buf)
   if live and not force and old.key == key and old.gen == ix.gen and old.btick == btick then
-    old.focus_row = anchor.sel_row -- same anchor, same answers: the layers can't have changed
+    old.focus_row, old.focus_col = anchor.sel_row, anchor.sel_sc -- same anchor, same answers: the layers can't have changed
     return
   end
   local ranges, wanted = relate(ix, anchor)
   index.prioritize(ix, wanted) -- idempotent; covers relations that appeared since the last update
   local lines = M.layer_lines(ranges)
   if live and vim.deep_equal(old.lines, lines) then
-    old.tick, old.key, old.focus_row, old.gen, old.btick = ix.tick, key, anchor.sel_row, ix.gen, btick
+    old.tick, old.key, old.gen, old.btick = ix.tick, key, ix.gen, btick
+    old.focus_row, old.focus_col = anchor.sel_row, anchor.sel_sc
     return
   end
-  show(win, { buf = buf, tick = ix.tick, key = key, focus_row = anchor.sel_row, gen = ix.gen, btick = btick }, lines)
+  show(win, {
+    buf = buf,
+    tick = ix.tick,
+    key = key,
+    gen = ix.gen,
+    btick = btick,
+    focus_row = anchor.sel_row,
+    focus_col = anchor.sel_sc,
+  }, lines)
 end
 
 local function schedule()

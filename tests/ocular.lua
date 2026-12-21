@@ -42,9 +42,20 @@ local ok, err = xpcall(function()
     { kind = 6, name = "m", sr = 2, er = 4, sel_row = 2, sel_sc = 4, sel_ec = 5 },
     { kind = 13, name = "v", sr = 6, er = 6, sel_row = 6, sel_sc = 4, sel_ec = 5 },
   }
+  list[2].parent, list[3].parent = list[1], list[1]
   assert(S.scope_at(list, 3) == list[2] and S.scope_at(list, 6) == list[1], "scope_at: smallest")
   assert(S.scope_at(list, 10) == nil, "scope_at: outside")
   assert(S.declared_at(list, 2, 4) == list[2] and S.declared_at(list, 2, 9) == nil, "declared_at")
+  -- Anchors: a field anchors itself; one-line enum values are told apart by column.
+  local enum = { kind = 10, name = "E", sr = 0, sc = 0, er = 0, ec = 24, sel_row = 0, sel_sc = 11, sel_ec = 12 }
+  local A = { kind = 22, name = "A", sr = 0, sc = 15, er = 0, ec = 16, sel_row = 0, sel_sc = 15, parent = enum }
+  local B = { kind = 22, name = "B", sr = 0, sc = 18, er = 0, ec = 19, sel_row = 0, sel_sc = 18, parent = enum }
+  local elist = { enum, A, B } -- enum class E { A, B };
+  assert(S.pick_anchor(elist, 0, 18) == B and S.pick_anchor(elist, 0, 15) == A, "enum value by column")
+  assert(S.pick_anchor(elist, 0, 2) == enum, "enum header picks the enum")
+  assert(S.pick_anchor(list, 6, 0) == list[3], "a field anchors itself")
+  assert(S.pick_anchor(list, 3, 0) == list[2] and S.pick_anchor(list, 1, 0) == list[1], "method / class")
+  assert(S.innermost(list, 3) == list[2] and S.innermost(list, 6) == list[3], "innermost")
   local a = api.nvim_get_hl(0, { name = ocular.dim_group(0xffffff, 0.3) }).fg
   local b = api.nvim_get_hl(0, { name = ocular.dim_group(0xffffff, 0.7) }).fg
   assert(a > b, "More dimming is darker")
@@ -274,6 +285,75 @@ local ok, err = xpcall(function()
   assert(api.nvim_win_get_cursor(0)[1] == 14, "]r over a folded gap")
   assert(vim.fn.foldclosed(11) ~= -1, "jumping over a gap leaves it folded")
   api.nvim_win_set_cursor(0, { 9, 2 })
+  ocular.set_lens(false)
+
+  -- Namespaces and classes: a qualifier or a type use lights only their ends (and a large type's
+  -- fields); a method's class keeps its shape but not unrelated sibling methods.
+  local cls = dir .. "/cls.cpp"
+  vim.fn.writefile({
+    "namespace engine {", -- 0
+    "namespace detail {", -- 1
+    "int clamp(int v) { return v; }", -- 2
+    "int unused_helper() { return 0; }", -- 3
+    "} // namespace detail", -- 4
+    "", -- 5
+    "enum class Color { Red, Green };", -- 6
+    "", -- 7
+    "class Board {", -- 8
+    "public:", -- 9
+    "  struct Cell {", -- 10
+    "    int piece;", -- 11
+    "    Color color;", -- 12
+    "  };", -- 13
+    "  Board();", -- 14
+    "  int score() const {", -- 15
+    "    return detail::clamp(cells_[0].piece) + bonus_;", -- 16
+    "  }", -- 17
+    "  void reset() {", -- 18
+    "    moves_ = 0;", -- 19
+    "  }", -- 20
+    "  void print() const {", -- 21
+    "    (void)moves_;", -- 22
+    "  }", -- 23
+    "private:", -- 24
+    "  Cell cells_[64];", -- 25
+    "  int bonus_ = 0;", -- 26
+    "  int moves_ = 0;", -- 27
+    "};", -- 28
+    "", -- 29
+    "int evaluate(const Board& b) {", -- 30
+    "  return b.score();", -- 31
+    "}", -- 32
+    "} // namespace engine", -- 33
+  }, cls)
+  vim.cmd.edit(cls)
+  local clsbuf = api.nvim_get_current_buf()
+  assert(
+    vim.wait(20000, function()
+      local s = index.stats(clsbuf)
+      return s and s.ready and s.resolved == s.occurrences and s.inflight == 0
+    end, 50),
+    "class file not indexed"
+  )
+  -- In score(): detail:: lights clamp and the namespace ends, not unused_helper().
+  api.nvim_win_set_cursor(0, { 17, 4 })
+  expect_layers({ [15] = 0, [2] = 1, [1] = 1, [4] = 1, [25] = 1, [26] = 1, [8] = 1, [28] = 1 }, { 3, 18, 19, 21, 22 })
+  -- In reset(): the class shape (header, labels, fields) stays, sibling methods don't.
+  api.nvim_win_set_cursor(0, { 20, 4 })
+  expect_layers({ [18] = 0, [8] = 1, [28] = 1, [9] = 1, [27] = 1, [24] = 1, [25] = 2, [26] = 2 }, { 15, 16, 21, 22, 2 })
+  -- In evaluate(): Board& lights Board's ends and fields, and score() since it is called.
+  api.nvim_win_set_cursor(0, { 32, 4 })
+  expect_layers({ [30] = 0, [8] = 1, [28] = 1, [15] = 1, [25] = 2, [27] = 2 }, { 14, 18, 19, 21, 22, 3 })
+  -- On a field: the field is the anchor, its readers are lit, sibling methods are not.
+  api.nvim_win_set_cursor(0, { 26, 2 })
+  expect_layers({ [25] = 0, [8] = 1, [24] = 1, [16] = 1, [15] = 2, [26] = 2 }, { 18, 21 })
+  -- Under the lens, reset()'s unrelated siblings fold inside the class.
+  api.nvim_win_set_cursor(0, { 20, 4 })
+  ocular.set_lens(true)
+  ocular.focus()
+  expect_layers({ [18] = 0 })
+  assert(vim.fn.foldclosed(16) ~= -1 and vim.fn.foldclosed(22) ~= -1, "sibling methods fold")
+  assert(vim.fn.foldclosed(9) == -1 and vim.fn.foldclosed(26) == -1, "class header and fields stay")
   ocular.set_lens(false)
 
   vim.cmd("redraw!") -- exercise the decoration provider

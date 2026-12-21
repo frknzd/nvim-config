@@ -6,6 +6,8 @@ local api = vim.api
 M.FUNC = { [6] = true, [9] = true, [12] = true } -- Method, Constructor, Function
 M.TYPE = { [5] = true, [10] = true, [11] = true, [19] = true, [23] = true } -- Class, Enum, Interface, Object, Struct
 M.NAMESPACE = { [1] = true, [2] = true, [3] = true, [4] = true } -- File, Module, Namespace, Package
+-- Property, Field, Variable, Constant, EnumMember, Event: the data that gives a type its shape.
+M.DATA = { [7] = true, [8] = true, [13] = true, [14] = true, [22] = true, [24] = true }
 
 function M.line(buf, row)
   return api.nvim_buf_get_lines(buf, row, row + 1, false)[1] or ""
@@ -57,7 +59,7 @@ function M.words(buf, sr, er, fn)
 end
 
 --- Flatten DocumentSymbol[] or SymbolInformation[] into nodes:
---- { kind, name, sr, er, sel_row, sel_sc, sel_ec, parent }. The name is the buffer text under the
+--- { kind, name, sr, sc, er, ec, sel_row, sel_sc, sel_ec, parent } (byte columns). The name is the buffer text under the
 --- selection range when that is one keyword, so it matches the identifiers that refer to it.
 function M.flatten(buf, result, enc)
   local list = {}
@@ -86,7 +88,9 @@ function M.flatten(buf, result, enc)
     local node = {
       kind = sym.kind,
       sr = range.start.line,
+      sc = M.byte_col(buf, range.start, enc),
       er = range["end"].line,
+      ec = M.byte_col(buf, range["end"], enc),
       sel_row = sel.start.line,
       sel_sc = sc,
       sel_ec = ec,
@@ -138,18 +142,96 @@ function M.nested(a, b)
   return M.contains(a, b) or M.contains(b, a)
 end
 
---- The anchor for `row`: deepest function, else deepest type, else deepest non-namespace symbol.
-function M.pick_anchor(list, row)
-  local best = {}
+--- Whether (row, col) lies inside `node`'s range (columns only matter on its first/last row).
+local function at(node, row, col)
+  return (row > node.sr or col >= (node.sc or 0)) and (row < node.er or col < (node.ec or math.huge))
+end
+
+--- The anchor for (row, col): the deepest function around the row, else the deepest other
+--- non-namespace symbol (a field or enum value anchors itself, not its whole type). Several
+--- deepest symbols on one row (`enum E { A, B }`) are told apart by `col`; on none of them, a
+--- header row they share picks their parent.
+function M.pick_anchor(list, row, col)
+  local func, deep, d = nil, {}, -1
   for _, node in ipairs(list) do
-    if node.sr <= row and row <= node.er then
-      local class = M.FUNC[node.kind] and 1 or M.TYPE[node.kind] and 2 or not M.NAMESPACE[node.kind] and 3
-      if class and (not best[class] or depth(node) > depth(best[class])) then
-        best[class] = node
+    if node.sr <= row and row <= node.er and not M.NAMESPACE[node.kind] then
+      local nd = depth(node)
+      if M.FUNC[node.kind] then
+        if not func or nd > depth(func) then
+          func = node
+        end
+      elseif nd > d then
+        deep, d = { node }, nd
+      elseif nd == d then
+        deep[#deep + 1] = node
       end
     end
   end
-  return best[1] or best[2] or best[3]
+  if func or not deep[1] then
+    return func
+  end
+  if col then
+    for _, node in ipairs(deep) do
+      if at(node, row, col) then
+        return node
+      end
+    end
+    local parent = deep[1].parent
+    if parent and parent.sel_row == row and not M.NAMESPACE[parent.kind] then
+      return parent
+    end
+  end
+  return deep[1]
+end
+
+local inner_rows = setmetatable({}, { __mode = "k" }) ---@type table<table, table>
+
+--- `pick_anchor` without a column, from a per-list row table (for many lookups per update).
+function M.innermost(list, row)
+  local t = inner_rows[list]
+  if not t then
+    -- Paint shallow to deep (first in list painted last among equals), functions and the rest
+    -- separately, so each row ends up with pick_anchor's answer.
+    local nodes = {}
+    for i, node in ipairs(list) do
+      if not M.NAMESPACE[node.kind] then
+        nodes[#nodes + 1] = { node, i, depth(node) }
+      end
+    end
+    table.sort(nodes, function(a, b)
+      if a[3] ~= b[3] then
+        return a[3] < b[3]
+      end
+      return a[2] > b[2]
+    end)
+    t = { func = {}, other = {} }
+    for _, n in ipairs(nodes) do
+      local into = M.FUNC[n[1].kind] and t.func or t.other
+      for r = n[1].sr, n[1].er do
+        into[r] = n[1]
+      end
+    end
+    inner_rows[list] = t
+  end
+  return t.func[row] or t.other[row]
+end
+
+local kids = setmetatable({}, { __mode = "k" }) ---@type table<table, table<table, table[]>>
+
+--- Direct children of `node` in list order.
+function M.children(list, node)
+  local map = kids[list]
+  if not map then
+    map = {}
+    for _, n in ipairs(list) do
+      if n.parent then
+        map[n.parent] = map[n.parent] or {}
+        table.insert(map[n.parent], n)
+      end
+    end
+    kids[list] = map
+  end
+  return map[node] or {}
 end
 
 -- Lookup tables built lazily per symbol list (lists are replaced, never mutated), so queries stay

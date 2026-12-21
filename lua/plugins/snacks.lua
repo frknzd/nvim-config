@@ -141,7 +141,9 @@ return {
             if vim.b[self.buf].lazygit_opened then
               local chan = vim.bo[self.buf].channel
               if chan and chan > 0 then
-                pcall(vim.api.nvim_chan_send, chan, "R")
+                -- Focus Files and run refreshFiles (`r`): faster than global `R`
+                -- and avoids triggering `branches.renameBranch` (`R`) on Branches.
+                pcall(vim.api.nvim_chan_send, chan, "2r")
               end
             else
               vim.b[self.buf].lazygit_opened = true

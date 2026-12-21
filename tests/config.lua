@@ -195,22 +195,46 @@ local ok, err = xpcall(function()
   if vim.fn.executable("lazygit") == 1 then
     vim.o.columns = 160
     vim.o.lines = 45
-    local git_root = LazyVim.root.git()
-    local win = Snacks.lazygit({ cwd = git_root })
+    local lg_repo = temporary .. "/lg"
+    vim.fn.mkdir(lg_repo, "p")
+    vim.system({ "git", "init", "-q", "-b", "main" }, { cwd = lg_repo }):wait()
+    vim.fn.writefile({ "hello" }, lg_repo .. "/a.txt")
+    vim.system({ "git", "add", "a.txt" }, { cwd = lg_repo }):wait()
+    vim.system({ "git", "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init" }, {
+      cwd = lg_repo,
+    }):wait()
+
+    local win = Snacks.lazygit({ cwd = lg_repo })
     assert(win and win:valid(), "lazygit should open in a float")
     assert(vim.deep_equal(vim.api.nvim_win_get_config(win.win).border, docs), "LazyGit popup brackets")
     local ready = vim.wait(3000, function()
-      local txt = table.concat(vim.api.nvim_buf_get_lines(win.buf, 0, 3, false), ""):gsub("%s+", "")
-      return txt:find("Status") ~= nil
+      local txt = table.concat(vim.api.nvim_buf_get_lines(win.buf, 0, 20, false), "\n")
+      return txt:find("main", 1, true) ~= nil
     end, 10)
     assert(ready, "lazygit should render inside the float")
+
+    -- Focus Branches (where `R` is bound to renameBranch) before hiding.
+    vim.api.nvim_chan_send(vim.bo[win.buf].channel, "3")
+    vim.wait(150, function()
+      return false
+    end)
 
     win:hide()
     assert(not win:valid() and win:buf_valid(), "hiding lazygit should keep the buffer alive")
 
-    local reopened = Snacks.lazygit({ cwd = git_root })
+    vim.fn.writefile({ "new" }, lg_repo .. "/refresh_check.txt")
+    local reopened = Snacks.lazygit({ cwd = lg_repo })
     assert(reopened == win and reopened:valid(), "reopening lazygit should reuse the hidden float")
     assert(vim.b[win.buf].lazygit_opened, "lazygit_opened flag should be set")
+
+    -- Must refresh well before refreshInterval (2s) without opening the rename popup.
+    local refreshed = vim.wait(500, function()
+      local txt = table.concat(vim.api.nvim_buf_get_lines(win.buf, 0, 25, false), "\n")
+      return txt:find("refresh_check.txt", 1, true) ~= nil
+    end, 10)
+    assert(refreshed, "reopening lazygit from Branches should refresh files immediately")
+    local screen = table.concat(vim.api.nvim_buf_get_lines(win.buf, 0, 45, false), "\n")
+    assert(screen:find("Enter new branch name", 1, true) == nil, "reopening lazygit must not trigger renameBranch")
 
     vim.api.nvim_chan_send(vim.bo[win.buf].channel, "q")
     assert(

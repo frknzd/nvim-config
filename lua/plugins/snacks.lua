@@ -123,6 +123,12 @@ return {
       -- highlight groups; the LazyGit* ones are defined in
       -- colors/groove.lua. Explicit roles keep git UI independent of syntax.
       lazygit = {
+        -- Poll working-tree changes every 2s instead of lazygit's 10s default.
+        config = {
+          refresher = {
+            refreshInterval = 2,
+          },
+        },
         win = {
           border = border(),
           width = 0,

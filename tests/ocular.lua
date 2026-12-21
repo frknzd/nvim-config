@@ -82,7 +82,9 @@ local ok, err = xpcall(function()
   -- Inside area(): uses Point and helper (direct), caller() calls it (line direct, body indirect).
   -- The global `count` shares a name with area's parameter but is unrelated, and so is unrelated().
   api.nvim_win_set_cursor(0, { 13, 4 })
+  assert(ocular.status() == "", "status is hidden while ocular is off")
   ocular.set_enabled(true)
+  assert(ocular.state() == "ready" and ocular.status() == "󰈈", ocular.status())
 
   -- Fade in: the unrelated rows ease from 0 toward 0.7, passing through in-between values.
   local samples = {}
@@ -107,6 +109,7 @@ local ok, err = xpcall(function()
   local before = { vim.wo.foldmethod, vim.wo.foldexpr, vim.wo.foldlevel, vim.wo.foldtext }
   ocular.set_lens(true)
   assert(ocular.is_lens() and ocular.is_enabled())
+  assert(ocular.status() == "󰈈 lens", ocular.status())
   assert(vim.fn.foldclosed(5) == 5 and vim.fn.foldclosedend(5) == 8, "unrelated rows fold together")
   for _, lnum in ipairs({ 1, 2, 9, 12, 13, 14, 15, 17 }) do
     assert(vim.fn.foldclosed(lnum) == -1, "related line " .. lnum .. " stays open")
@@ -177,6 +180,19 @@ local ok, err = xpcall(function()
   -- Edits: renaming helper's call in area() drops the relation once re-resolved.
   api.nvim_win_set_cursor(0, { 13, 4 })
   api.nvim_buf_set_lines(buf, 12, 13, false, { "  return p.x * p.y * count;" })
+  assert(ocular.state() == "live", "edits show as live: " .. ocular.state())
+  local spinners = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+  local first = vim.fn.strcharpart(ocular.status(), 0, 1)
+  assert(
+    spinners:find(first, 1, true) and ocular.status():find("󰈈", 1, true),
+    "spinner + eye while live: " .. ocular.status()
+  )
+  assert(
+    vim.wait(15000, function()
+      return ocular.state() == "ready"
+    end, 50),
+    "settles back to ready: " .. ocular.state()
+  )
   expect_layers({ [11] = 0, [0] = 1 }, {})
   assert(
     vim.wait(15000, function()
@@ -185,6 +201,41 @@ local ok, err = xpcall(function()
     end, 50),
     "helper should no longer be related: " .. vim.inspect(ocular.layers())
   )
+
+  -- Lens keeps both ends of enclosing scopes: `} // namespace` stays visible next to folded code.
+  local nsfile = dir .. "/ns.cpp"
+  vim.fn.writefile({
+    "namespace chess::detail {", -- 0
+    "int a() {", -- 1
+    "  return 1;", -- 2
+    "}", -- 3
+    "int b() {", -- 4
+    "  return 2;", -- 5
+    "}", -- 6
+    "int focus() {", -- 7
+    "  return 3;", -- 8
+    "}", -- 9
+    "int c() {", -- 10
+    "  return 4;", -- 11
+    "}", -- 12
+    "} // namespace chess::detail", -- 13
+  }, nsfile)
+  vim.cmd.edit(nsfile)
+  local nsbuf = api.nvim_get_current_buf()
+  assert(
+    vim.wait(20000, function()
+      local s = index.stats(nsbuf)
+      return s and s.ready and s.resolved == s.occurrences and s.inflight == 0
+    end, 50),
+    "namespace file not indexed"
+  )
+  api.nvim_win_set_cursor(0, { 9, 2 })
+  ocular.set_lens(true)
+  expect_layers({ [7] = 0, [0] = 1, [13] = 1 }, { 1, 4, 10 })
+  assert(vim.fn.foldclosed(14) == -1, "closing namespace line stays visible")
+  assert(vim.fn.foldclosed(1) == -1, "opening namespace line stays visible")
+  assert(vim.fn.foldclosed(2) ~= -1 and vim.fn.foldclosed(11) ~= -1, "unrelated functions fold")
+  ocular.set_lens(false)
 
   vim.cmd("redraw!") -- exercise the decoration provider
 

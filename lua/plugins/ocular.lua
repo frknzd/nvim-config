@@ -21,4 +21,25 @@ return {
       }):map("<leader>uO")
     end,
   },
+
+  -- Statusline: index spinner / progress while ocular is on (hidden otherwise).
+  {
+    "nvim-lualine/lualine.nvim",
+    opts = function(_, opts)
+      opts.sections = opts.sections or {}
+      opts.sections.lualine_x = opts.sections.lualine_x or {}
+      table.insert(opts.sections.lualine_x, 1, {
+        function()
+          -- Plain text in, statusline out: "37%" must become "37%%".
+          return (require("ocular").status():gsub("%%", "%%%%"))
+        end,
+        cond = function()
+          return package.loaded.ocular ~= nil and require("ocular").is_enabled()
+        end,
+        color = function()
+          return { fg = require("groove.palette").fg_muted }
+        end,
+      })
+    end,
+  },
 }

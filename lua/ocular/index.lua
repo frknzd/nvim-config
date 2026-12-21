@@ -49,10 +49,14 @@ end
 
 local pump
 
+--- Called when the scheduler wakes up with work to do (ocular animates its status then).
+M.on_busy = function() end
+
 local function start()
   if not running then
     running = true
     timer:start(0, M.config.interval, vim.schedule_wrap(pump))
+    M.on_busy()
   end
 end
 
@@ -420,13 +424,24 @@ function M.stats(buf)
   if not ix then
     return nil
   end
-  local total, resolved, queued = 0, 0, 0
+  local total, resolved, known, stale, queued = 0, 0, 0, 0, 0
   for _, o in pairs(ix.occ) do
     total = total + 1
+    known = known + (o.target ~= nil and 1 or 0) -- answered at least once
+    stale = stale + (o.stale and 1 or 0)
     resolved = resolved + (o.target ~= nil and not o.stale and 1 or 0)
     queued = queued + (o.queued and 1 or 0)
   end
-  return { occurrences = total, resolved = resolved, queued = queued, inflight = ix.inflight, ready = ix.list ~= nil }
+  return {
+    occurrences = total,
+    resolved = resolved,
+    known = known, -- first-pass progress: known / occurrences
+    stale = stale, -- answers being re-checked after edits
+    queued = queued,
+    inflight = ix.inflight,
+    ready = ix.list ~= nil,
+    symbols_stale = ix.list ~= nil and ix.tick ~= api.nvim_buf_get_changedtick(buf),
+  }
 end
 
 return M

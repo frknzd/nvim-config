@@ -113,10 +113,13 @@ local function relate(ix, anchor)
   local function add(sr, er, layer)
     ranges[#ranges + 1] = { sr, er, layer }
   end
+  -- Enclosing scopes keep both ends: the header (through the name) and the closing line, so the
+  -- structure (`namespace x {` ... `} // namespace x`) stays readable around folded code.
   local function headers(node, layer)
     local up = node.parent
     while up do
       add(up.sr, math.max(up.sr, up.sel_row), layer)
+      add(up.er, up.er, layer)
       up = up.parent
     end
   end
@@ -500,11 +503,85 @@ function M.is_enabled()
   return enabled
 end
 
+-- ── Status ─────────────────────────────────────────────────────────────────────
+
+local SPIN = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+local EYE, EYE_OFF = "󰈈", "󰈉"
+
+--- What the current buffer's index is doing: "none" (no symbol provider), "symbols" (waiting for
+--- the first symbol list), "building" (first pass, with progress 0..1), "live" (re-checking after
+--- edits), or "ready".
+function M.state(buf)
+  local s = index.stats(buf or api.nvim_get_current_buf())
+  if not s then
+    return "none"
+  elseif not s.ready then
+    return "symbols"
+  elseif s.known < s.occurrences then
+    return "building", s.known / s.occurrences
+  elseif s.stale > 0 or s.inflight > 0 or s.symbols_stale then
+    return "live"
+  end
+  return "ready"
+end
+
+--- Statusline text: a spinner while the index works, the eye once everything is current. Empty
+--- while ocular is off.
+function M.status()
+  if not enabled then
+    return ""
+  end
+  local state, progress = M.state()
+  local mark = lensing and EYE .. " lens" or EYE
+  local spin = SPIN[math.floor(vim.uv.now() / 80) % #SPIN + 1]
+  if state == "none" then
+    return EYE_OFF
+  elseif state == "symbols" then
+    return spin .. " symbols"
+  elseif state == "building" then
+    return ("%s %d%%"):format(spin, math.floor(progress * 100))
+  elseif state == "live" then
+    return spin .. " " .. mark
+  end
+  return mark
+end
+
+-- While the index works, redraw the statusline often enough to spin; stop once it settles.
+local status_timer = assert(vim.uv.new_timer())
+local status_running = false
+
+local function redraw_status()
+  local ok, lualine = pcall(require, "lualine")
+  if ok and lualine.refresh then
+    pcall(lualine.refresh, { place = { "statusline" } })
+  else
+    vim.cmd("redrawstatus")
+  end
+end
+
+local function status_tick()
+  local state = enabled and M.state() or "ready"
+  redraw_status()
+  if state == "ready" or state == "none" then
+    status_timer:stop()
+    status_running = false
+  end
+end
+
+local function kick_status()
+  if enabled and not status_running then
+    status_running = true
+    status_timer:start(0, 80, vim.schedule_wrap(status_tick))
+  end
+end
+index.on_busy = kick_status
+
 function M.set_enabled(value)
   enabled = value and true or false
   timer:stop()
   if enabled then
     update(api.nvim_get_current_win())
+    kick_status()
   else
     lensing = false
     for win in pairs(views) do
@@ -512,6 +589,7 @@ function M.set_enabled(value)
     end
     lens.restore_all()
     unmap_keys()
+    redraw_status()
   end
 end
 
@@ -522,6 +600,7 @@ end
 --- Lens mode: ocular plus folding away unrelated code. Turning it on turns ocular on.
 function M.set_lens(value)
   lensing = value and true or false
+  vim.schedule(redraw_status)
   if lensing then
     if not enabled then
       return M.set_enabled(true) -- show() folds once the first view exists

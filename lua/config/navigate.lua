@@ -3,10 +3,10 @@
 local M = {}
 
 local dirs = {
-  h = { flag = "L", edge = "left" },
-  j = { flag = "D", edge = "bottom" },
-  k = { flag = "U", edge = "top" },
-  l = { flag = "R", edge = "right" },
+  h = { flag = "L", edge = "left", wezterm = "Left" },
+  j = { flag = "D", edge = "bottom", wezterm = "Down" },
+  k = { flag = "U", edge = "top", wezterm = "Up" },
+  l = { flag = "R", edge = "right", wezterm = "Right" },
 }
 
 local function find_mmux()
@@ -54,6 +54,22 @@ function M.navigate(dir)
       table.insert(cmd, "-" .. spec.flag)
       vim.system(cmd)
     end
+  elseif vim.env.WEZTERM_PANE and vim.env.WEZTERM_PANE ~= "" and vim.fn.executable("wezterm") == 1 then
+    -- WezTerm (Windows stand-in for tmux): move to the neighbouring pane, or hand
+    -- over to mmux at the edge, like the tmux branch above.
+    local pane = vim.env.WEZTERM_PANE
+    vim.system(
+      { "wezterm", "cli", "get-pane-direction", "--pane-id", pane, spec.wezterm },
+      { text = true },
+      function(res)
+        local neighbour = vim.trim(res.stdout or "")
+        if res.code == 0 and neighbour ~= "" then
+          vim.system({ "wezterm", "cli", "activate-pane-direction", "--pane-id", pane, spec.wezterm })
+        elseif mmux then
+          vim.system({ mmux, "select-pane", "-" .. spec.flag })
+        end
+      end
+    )
   elseif mmux then
     vim.system({ mmux, "select-pane", "-" .. spec.flag })
   end

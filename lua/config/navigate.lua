@@ -21,11 +21,38 @@ local function find_mmux()
   return nil
 end
 
+-- The split a window belongs to. From a float (such as the Snacks explorer list, which sits on a
+-- sidebar split) `wincmd` ignores the direction and returns to the previous window.
+local function base_split(win)
+  local config = vim.api.nvim_win_get_config(win)
+  while config.relative == "win" and config.win and vim.api.nvim_win_is_valid(config.win) do
+    win = config.win
+    config = vim.api.nvim_win_get_config(win)
+  end
+  return config.relative == "" and win or nil
+end
+
+-- Move to the split in that direction; false at the edge.
+local function move_split(dir)
+  local win = vim.api.nvim_get_current_win()
+  local base = base_split(win)
+  if not base or base == win then
+    pcall(vim.cmd, "wincmd " .. dir)
+    return vim.api.nvim_get_current_win() ~= win
+  end
+  local target = vim.api.nvim_win_call(base, function()
+    return vim.fn.win_getid(vim.fn.winnr(dir))
+  end)
+  if target == 0 or target == base then
+    return false
+  end
+  vim.api.nvim_set_current_win(target)
+  return true
+end
+
 function M.navigate(dir)
   local spec = dirs[dir]
-  local win = vim.api.nvim_get_current_win()
-  pcall(vim.cmd, "wincmd " .. dir)
-  if vim.api.nvim_get_current_win() ~= win then
+  if move_split(dir) then
     return
   end
 
